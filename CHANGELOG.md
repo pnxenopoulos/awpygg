@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 — 2026-12-08
+
+- The playback slider now separates the win-probability graph from the event timeline. Event tooltips identify participants in their side colors and show who threw a grenade.
+- The match header groups the map and round count under the filename. Player summaries show the copyable Steam ID directly under the name.
+- Stats headers explain Trades, KAST, ADR and WPA. WPA uses round-win units throughout the viewer, so a cumulative gain of 145 percentage points displays as +1.45.
+
 ## 0.1.0 — 2026-12-08
 
 - Open a Counter-Strike 2 demo locally and replay its rounds on an interactive radar. Awpy parses the file in the browser.

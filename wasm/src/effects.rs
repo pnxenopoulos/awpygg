@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use awpy::{Entity, FieldValue, GameEvent, Parser, Serializer, Shot, WeaponSlot};
+use awpy::{Entity, FieldValue, Parser, PlayerEvent, Serializer, Shot, WeaponSlot};
 use serde::Serialize;
 
 type Point = [i32; 3];
@@ -38,6 +38,10 @@ struct Burst {
     tick: i32,
     kind: &'static str,
     at: Point,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    actor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    side: Option<String>,
     #[serde(skip)]
     entity: Option<i32>,
 }
@@ -46,7 +50,7 @@ fn coordinates(x: f32, y: f32, z: f32) -> Point {
     [x, y, z].map(|v| v.round() as i32)
 }
 
-fn burst(event: &GameEvent) -> Option<Burst> {
+fn burst(event: &PlayerEvent) -> Option<Burst> {
     let kind = match event.name.as_str() {
         "hegrenade_detonate" => "he",
         "flashbang_detonate" => "flashbang",
@@ -63,9 +67,12 @@ fn burst(event: &GameEvent) -> Option<Burst> {
             .map(|(_, v)| v)
     };
     let coord = |k| value(k)?.parse::<f32>().ok().filter(|v| v.is_finite());
+    let thrower = event.players.iter().find(|p| p.role == "userid");
     Some(Burst {
         tick: event.tick,
         kind,
+        actor: thrower.and_then(|p| p.name.clone()),
+        side: thrower.and_then(|p| p.side.clone()),
         at: coordinates(coord("x")?, coord("y")?, coord("z")?),
         entity: value("entityid").and_then(|v| v.parse().ok()),
     })
@@ -157,8 +164,13 @@ pub fn collect(
 ) -> awpy::Result<Effects> {
     let projectiles = parser.projectiles()?;
     let mut areas = Vec::new();
+    let mut effect_owners = HashMap::new();
     let mut fire_windows: HashMap<(i32, u32), Vec<usize>> = HashMap::new();
     for f in projectiles.fires {
+        effect_owners.insert(
+            ("fire", f.start_tick, f.entity_id),
+            (f.thrower_name, f.thrower_side),
+        );
         fire_windows
             .entry((f.entity_id, f.entity_serial))
             .or_default()
@@ -173,6 +185,10 @@ pub fn collect(
     }
     let mut smoke_windows = HashMap::new();
     for s in projectiles.smokes {
+        effect_owners.insert(
+            ("smoke", s.start_tick, s.entity_id),
+            (s.thrower_name, s.thrower_side),
+        );
         smoke_windows.insert((s.entity_id, s.entity_serial), (s.start_tick, s.end_tick));
         areas.push(Area {
             kind: "smoke",
@@ -186,7 +202,25 @@ pub fn collect(
     super::report_progress("events", 0);
     let mut plant_positions = BTreeMap::new();
     let mut pending_plant = None;
-    let mut bursts = Vec::new();
+    let detonations = parser.events_with_players(&HashSet::from([
+        "hegrenade_detonate",
+        "flashbang_detonate",
+        "smokegrenade_detonate",
+        "inferno_startburn",
+        "decoy_detonate",
+    ]))?;
+    let mut bursts: Vec<_> = detonations.iter().filter_map(burst).collect();
+    for det in &mut bursts {
+        // Inferno events can omit userid. Awpy also tracks the owner of the
+        // new fire or smoke entity at this exact tick.
+        if let Some(id) = det.entity
+            && let Some((actor, side)) = effect_owners.remove(&(det.kind, det.tick, id))
+            && (det.actor.is_none() || det.actor == actor)
+        {
+            det.actor = det.actor.take().or(actor);
+            det.side = det.side.take().or(side);
+        }
+    }
     let mut inferno_keys = None;
     parser.run_to_end_with_events_filtered(
         &HashSet::from(["CInferno", "CCSTeam", "CCSGameRulesProxy", "CPlantedC4"]),
@@ -205,7 +239,6 @@ pub fn collect(
                 plant_positions.insert(start, position);
                 pending_plant = None;
             }
-            bursts.extend(events.iter().filter_map(burst));
             let Some(serializer) = ctx.serializers().get("CInferno") else {
                 return;
             };

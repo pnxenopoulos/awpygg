@@ -147,13 +147,15 @@
             <span class="accent-line"></span><span id="match-result"></span>
           </div>
           <h1 id="match-title">Round viewer</h1>
-          <div class="match-meta">
-            <span id="map-name">Loading replay…</span><i></i
-            ><span id="tick-rate"></span><i></i><span id="round-total"></span>
-          </div>
         </div>
         <div class="file-chip" id="source">
-          <span class="source-dot"></span><span id="file-name"></span>
+          <div class="source-file">
+            <span class="source-dot"></span><span id="file-name"></span>
+          </div>
+          <div class="match-meta">
+            <span id="map-name"></span><i aria-hidden="true"></i
+            ><span id="round-total"></span>
+          </div>
         </div>
       </section>
       <div class="view-tabs" role="tablist" aria-label="Match view">
@@ -262,7 +264,7 @@
                   aria-label="Copy Steam ID"
                   title="Copy Steam ID"
                 >
-                  <span>Steam ID</span><code></code
+                  <code></code
                   ><svg aria-hidden="true"><use href="#i-copy" /></svg>
                 </button>
                 <span id="steam-status" role="status"></span>

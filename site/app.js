@@ -168,7 +168,6 @@ async function showMatch(meta, buffer, fileName, token) {
       .before(image('./assets/game/badges/' + mapKey + '.svg', 'match-badge'));
   $('map-name').textContent = prettyMap(mapKey);
   $('stage-map').textContent = mapKey.toUpperCase();
-  $('tick-rate').textContent = Math.round(rate()) + ' tick';
   $('round-total').textContent = rounds.length + ' rounds';
   $('round-count').textContent = rounds.length;
   $('file-name').textContent = fileName;

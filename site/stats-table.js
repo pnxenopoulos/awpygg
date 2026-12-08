@@ -1,20 +1,30 @@
+import { attachTooltip } from './tooltip.js';
+
 export const wpaField = [
   'wpa',
-  'WPA (pp)',
-  'Win Probability Added from enemy damage and kills, in percentage points',
+  'WPA',
+  'Win Probability Added. At each enemy hit or kill tick, compare win probability with the previous tick. Attacking pairs on the side that gained split the change equally. Add each share to the attacker and subtract it from the victim. Sum across the selected rounds. A 10 percentage-point gain is +0.10 WPA.',
 ];
 const columns = [
   ['name', 'Player'],
   ['kills', 'Kills'],
   ['deaths', 'Deaths'],
   ['assists', 'Assists'],
-  ['trades', 'Trades', 'Kills that avenged a teammate within 5.25 seconds'],
+  [
+    'trades',
+    'Trades',
+    'Trade kills. Count a kill when the player eliminates an opponent who killed a teammate within the previous 5.25 seconds.',
+  ],
   [
     'kast',
     'KAST%',
-    'Percentage of rounds with a kill, assist, survival or traded death',
+    'Kill, Assist, Survive, or Traded. Divide rounds with at least one of these outcomes by rounds played and multiply by 100. Each round counts once.',
   ],
-  ['adr', 'ADR', 'Average damage per round'],
+  [
+    'adr',
+    'ADR',
+    'Average damage per round. Divide total health damage dealt to enemies by rounds played. Damage is capped at the health the enemy had left.',
+  ],
   wpaField,
   ['first_kills', 'First kills'],
   ['first_deaths', 'First deaths'],
@@ -28,15 +38,15 @@ const multikills = [
   ['k5', '5K+', 'Rounds with five or more kills'],
 ];
 const fields = [...columns, ...multikills];
-const points = new Intl.NumberFormat('en-US', {
+const wpaFormat = new Intl.NumberFormat('en-US', {
   signDisplay: 'exceptZero',
-  minimumFractionDigits: 1,
-  maximumFractionDigits: 1,
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
 });
 
 export function formatPlayerStat(key, value) {
   if (value == null) return '—';
-  if (key === 'wpa') return points.format(value);
+  if (key === 'wpa') return wpaFormat.format(value);
   if (key === 'kast') return value.toFixed(1) + '%';
   if (key === 'adr') return value.toFixed(1);
   return String(value);
@@ -66,16 +76,32 @@ export class StatsTable {
     cell.scope = 'col';
     const button = document.createElement('button');
     button.type = 'button';
+    button.className = 'sort-stat';
     button.textContent = label;
-    button.title = detail || label;
-    button.setAttribute('aria-label', 'Sort by ' + (detail || label));
+    const explain = ['trades', 'kast', 'adr', 'wpa'].includes(key);
+    button.title = explain ? 'Sort by ' + label : detail || label;
+    button.setAttribute(
+      'aria-label',
+      'Sort by ' + (explain ? label : detail || label),
+    );
     button.onclick = () => {
       this.descending =
         this.sortKey === key ? !this.descending : key !== 'name';
       this.sortKey = key;
       this.render();
     };
-    cell.append(button);
+    if (explain) {
+      const controls = document.createElement('span');
+      controls.className = 'stat-header';
+      const info = document.createElement('button');
+      info.type = 'button';
+      info.className = 'stat-info';
+      info.textContent = 'ⓘ';
+      info.setAttribute('aria-label', 'About ' + label);
+      attachTooltip(info, detail);
+      controls.append(button, info);
+      cell.append(controls);
+    } else cell.append(button);
     row.append(cell);
     this.headers.set(key, cell);
     return cell;

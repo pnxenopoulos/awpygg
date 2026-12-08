@@ -150,10 +150,10 @@ export function roundWpa(model, map, frames, round, rate) {
     const gainingSide = swing > 0 ? 3 : 2;
     const credited = pairs.filter((pair) => pair.side === gainingSide);
     if (!credited.length) continue;
-    const points = (Math.abs(swing) * 100) / credited.length;
+    const share = Math.abs(swing) / credited.length;
     for (const { attacker, victim } of credited) {
-      totals.set(attacker, (totals.get(attacker) ?? 0) + points);
-      totals.set(victim, (totals.get(victim) ?? 0) - points);
+      totals.set(attacker, (totals.get(attacker) ?? 0) + share);
+      totals.set(victim, (totals.get(victim) ?? 0) - share);
     }
   }
   return scoredTicks || !round.attacks.length ? totals : null;

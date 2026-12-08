@@ -81,7 +81,7 @@ impl Demo {
         self.last = rounds.last().unwrap().end_tick;
         let mut events = Vec::new();
         for kill in &inputs.event_datasets().kills {
-            events.push(serde_json::json!({"tick":kill.tick, "kind":"kill", "actor":kill.attacker_name, "target":kill.victim_name, "side":kill.attacker_side}));
+            events.push(serde_json::json!({"tick":kill.tick, "kind":"kill", "actor":kill.attacker_name, "target":kill.victim_name, "side":kill.attacker_side, "target_side":kill.victim_side}));
         }
         for bomb in &inputs.event_datasets().bomb {
             if matches!(bomb.event.as_str(), "finish_plant" | "defuse") {
@@ -124,7 +124,7 @@ impl Demo {
         )
         .map_err(|e| e.to_string())?;
         serde_json::to_string(&ReplayIndex {
-            version: 7,
+            version: 8,
             map: header.map_name,
             rate: interval.recip(),
             rounds,

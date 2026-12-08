@@ -1,3 +1,4 @@
+import { formatPlayerStat } from '../site/stats-table.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
@@ -13,6 +14,10 @@ const get = (path) => readFile(new URL(path, dir));
 initSync({ module: await get('site/pkg/awpygg_bg.wasm') });
 assert.throws(() => new Demo(new Uint8Array(16)));
 
+assert.equal(formatPlayerStat('wpa', 1.45), '+1.45');
+assert.equal(formatPlayerStat('wpa', -0.125), '-0.13');
+assert.equal(formatPlayerStat('wpa', null), '—');
+
 const meta = JSON.parse(await get('scripts/fixtures/mirage/index.json'));
 const data = gunzipSync(await get('scripts/fixtures/mirage/frames.bin.gz'));
 const frames = new Frames(
@@ -20,6 +25,25 @@ const frames = new Frames(
 );
 const rounds = roundWindows(meta, frames);
 assert.equal(meta.map, 'de_mirage');
+const openingKill = rounds[0].events.find(
+  (e) => e.tick === 2639 && e.kind === 'kill',
+);
+assert.deepEqual(
+  [
+    openingKill.actor,
+    openingKill.side,
+    openingKill.target,
+    openingKill.target_side,
+  ],
+  ['flameZ', 'counter-terrorist', 'alex666', 'terrorist'],
+);
+const firstSmoke = meta.effects.bursts.find(
+  (e) => e.tick === 2868 && e.kind === 'smoke',
+);
+assert.deepEqual(
+  [firstSmoke.actor, firstSmoke.side],
+  ['apEX', 'counter-terrorist'],
+);
 assert.equal(rounds.length, 18);
 assert.ok(
   rounds.every(
@@ -151,7 +175,7 @@ for (const [scope, expected] of Object.entries({
   ct: 130.3885689924196,
   t: -20.006132485394815,
 })) {
-  assert.ok(Math.abs(zywoo[scope].wpa - expected) < 1e-9);
+  assert.ok(Math.abs(zywoo[scope].wpa - expected / 100) < 1e-9);
 }
 assert.ok(
   Math.abs([...table.players.values()].reduce((sum, p) => sum + p.wpa, 0)) <

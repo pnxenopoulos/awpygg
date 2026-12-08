@@ -1,13 +1,14 @@
+import { attachTooltip, hideTooltip } from './tooltip.js';
 import { itemUrl } from './equipment.js';
 import { timecode } from './replay.js';
 
 const outcomes = './assets/game/outcomes/';
 const utility = {
-  flashbang: ['Flashbang detonation', 'flashbang'],
-  he: ['HE detonation', 'hegrenade'],
-  fire: ['Fire ignited', 'inferno'],
-  smoke: ['Smoke deployed', 'smokegrenade'],
-  decoy: ['Decoy detonation', 'decoy'],
+  flashbang: ['Flashbang detonation', 'flashbang', 'a flashbang'],
+  he: ['HE detonation', 'hegrenade', 'an HE grenade'],
+  fire: ['Fire ignited', 'inferno', 'a fire grenade'],
+  smoke: ['Smoke deployed', 'smokegrenade', 'a smoke grenade'],
+  decoy: ['Decoy detonation', 'decoy', 'a decoy grenade'],
 };
 export const phaseNames = { freeze: 'Freeze time', planted: 'Bomb planted' };
 
@@ -40,32 +41,41 @@ export function outcomeIcon(reason) {
   return draw;
 }
 
+function playerName(name, side) {
+  const span = document.createElement('span');
+  const color = { terrorist: 't', 'counter-terrorist': 'ct' }[side];
+  span.className = 'event-player' + (color ? ' ' + color : '');
+  span.textContent = name;
+  return span;
+}
+
 function roundEvents(round, bursts) {
   const events = round.events.map((e) => {
     if (e.kind === 'kill') {
-      const side = { terrorist: 'T', 'counter-terrorist': 'CT' }[e.side];
+      const color =
+        { terrorist: 't', 'counter-terrorist': 'ct' }[e.side] ?? 'neutral';
       return {
         tick: e.tick,
         category: 'combat',
-        kind: 'kill ' + (side?.toLowerCase() ?? 'neutral'),
+        kind: 'kill ' + color,
         url: outcomes + 'kill.svg',
-        label:
-          (e.actor || 'World') +
-          (side ? ' (' + side + ')' : '') +
-          ' killed ' +
-          (e.target || 'unknown player'),
+        actor: e.actor || 'World',
+        side: e.side,
+        action: ' killed ',
+        target: e.target || 'unknown player',
+        targetSide: e.target_side,
       };
     }
     const defuse = e.kind === 'defuse';
+    const site = ['A', 'B'].includes(e.site) ? ' at ' + e.site : '';
     return {
       tick: e.tick,
       category: 'combat',
       kind: e.kind,
       url: outcomes + (defuse ? 'defuse' : 'bomb') + '.svg',
-      label:
-        (e.actor || 'Player') +
-        (defuse ? ' defused the bomb' : ' planted the bomb') +
-        (['A', 'B'].includes(e.site) ? ' at ' + e.site : ''),
+      actor: e.actor || 'Player',
+      side: defuse ? 'counter-terrorist' : 'terrorist',
+      action: (defuse ? ' defused the bomb' : ' planted the bomb') + site,
     };
   });
   for (const e of bursts) {
@@ -76,7 +86,10 @@ function roundEvents(round, bursts) {
         category: 'utility',
         kind: e.kind,
         url: itemUrl(info[1]),
-        label: info[0],
+        actor: e.actor,
+        side: e.side,
+        action: e.actor ? ' threw ' + info[2] : info[0],
+        phase: e.actor ? info[0] : '',
       });
   }
   return events.sort((a, b) => a.tick - b.tick);
@@ -128,15 +141,23 @@ export class EventTimeline {
   }
 
   describe(event) {
-    return (
+    const line = document.createElement('span');
+    line.className = 'event-description';
+    const time = document.createElement('small');
+    time.textContent =
       timecode((event.tick - this.round.start) / this.rate) +
-      ' · ' +
-      event.label
-    );
+      (event.phase ? ' · ' + event.phase : '') +
+      ' · ';
+    line.append(time);
+    if (event.actor) line.append(playerName(event.actor, event.side));
+    line.append(event.action);
+    if (event.target) line.append(playerName(event.target, event.targetSide));
+    return line;
   }
 
   choose(events) {
     if (events.length === 1) return this.jump(events[0].tick);
+    hideTooltip();
     const heading = document.createElement('h2');
     heading.textContent = 'Nearby events';
     const close = document.createElement('button');
@@ -158,6 +179,7 @@ export class EventTimeline {
   }
 
   layout() {
+    hideTooltip();
     this.track.replaceChildren();
     let rows = 0;
     for (const category of ['combat', 'utility']) {
@@ -191,8 +213,16 @@ export class EventTimeline {
             count.textContent = group.events.length;
             marker.append(count);
           }
-          marker.title = group.events.map((e) => this.describe(e)).join('\n');
-          marker.setAttribute('aria-label', marker.title);
+          const lines = group.events.map((e) => this.describe(e));
+          marker.setAttribute(
+            'aria-label',
+            lines.map((line) => line.textContent).join(' · '),
+          );
+          attachTooltip(marker, () => {
+            const content = document.createDocumentFragment();
+            content.append(...lines);
+            return content;
+          });
           marker.onclick = () => this.choose(group.events);
           this.track.append(marker);
         }
@@ -201,7 +231,7 @@ export class EventTimeline {
     }
     this.track.parentElement.style.setProperty(
       '--event-height',
-      rows * 16 + 20 + 'px',
+      rows * 16 + 12 + 'px',
     );
   }
 }
