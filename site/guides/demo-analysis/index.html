@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0f1218" />
+    <title>CS2 Demo Analysis Guide · awpy.gg</title>
+    <meta
+      name="description"
+      content="Open a CS2 replay, jump to a round or encounter, and use the tactical map and win probability timeline to review the fight."
+    />
+    <link rel="canonical" href="https://awpy.gg/guides/demo-analysis/" />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="CS2 Demo Analysis Guide · awpy.gg" />
+    <meta property="og:url" content="https://awpy.gg/guides/demo-analysis/" />
+    <meta
+      property="og:description"
+      content="Open a CS2 replay, jump to a round or encounter, and use the tactical map and win probability timeline to review the fight."
+    />
+    <link rel="icon" href="../../assets/awpy.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../../style.css" />
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="nav-inner">
+        <a class="brand" href="../../" aria-label="awpy.gg home"
+          ><img src="../../assets/awpy.svg" alt="" /><span
+            >awpy<span class="gg">.gg</span></span
+          ></a
+        >
+        <a class="guide-link guide-home" href="../../">Open the demo viewer</a>
+      </div>
+    </header>
+    <main class="guide-page">
+      <article>
+        <h1>How to analyze a Counter-Strike 2 demo</h1>
+        <p class="guide-intro">
+          To review a lost bombsite, start at the first exchange. The tactical
+          map shows who could help, which utility was active, and how long the
+          defenders had to react.
+        </p>
+        <h2>Open your recording</h2>
+        <p>
+          Choose a Counter-Strike 2 <code>.dem</code> file from your match
+          downloads. If your download is compressed, extract the
+          <code>.dem</code> first. On the homepage, select
+          <strong>Choose a demo</strong> or drop the file onto the page. Awpy
+          parses the replay in your browser. Your file stays on your device.
+        </p>
+        <h2>Find the round and the fight</h2>
+        <ol>
+          <li>
+            In <strong>Demo</strong>, use the score and outcome icon in the
+            round list to pick a round. The list marks halftime and overtime. At
+            the start of play, check each side’s buy beside its alive count.
+          </li>
+          <li>
+            Open <strong>Encounters</strong> for that round. Each row shows the
+            time on the playback slider, the first contact tick, and the players
+            on each side. Choose a row to pause the map at that contact.
+          </li>
+          <li>
+            Step back a few ticks with the left arrow, then press Space to play.
+            Watch the players’ positions, their active weapons and the grenades
+            in flight. Scroll over the map to zoom in on the approach.
+          </li>
+        </ol>
+        <p>
+          An encounter starts with recorded damage or a kill between opponents.
+          Opponents stay linked for up to one second after contact. A change in
+          participants splits the fight, so a duel that becomes a two-on-one can
+          appear as two entries. Simultaneous fights elsewhere on the map have
+          their own entries.
+        </p>
+        <h2>Read the round timeline</h2>
+        <p>
+          The slider divides the win probability graph above from the events
+          below. The blue area tracks CT win probability and the gold area
+          tracks T. Hover or focus a marker to identify the players or grenade.
+          Select a marker to seek to that event. The background bands mark
+          freeze time and the period after the bomb plant.
+        </p>
+        <figure class="guide-figure">
+          <a
+            href="./round-timeline.png"
+            aria-label="Open the full-size round timeline image"
+            ><img
+              src="./round-timeline.png"
+              width="1044"
+              height="195"
+              loading="lazy"
+              alt="Round playback with CT and T win probability above the slider and kill, grenade, and bomb markers below it."
+          /></a>
+          <figcaption>
+            At 1:45 in round 6, the plant marker lines up with the start of the
+            red band. At this tick, the model gives T a 69% chance to win.
+          </figcaption>
+        </figure>
+        <h2>Review a retake</h2>
+        <p>
+          Find a round that ended in a defuse. Seek to the plant and count the
+          surviving players on each side. Use <strong>Encounters</strong> to
+          open the first fight after the plant, then step back until you can see
+          the defenders’ approach. Did the first defender enter alone? Did a
+          flash land before their teammate peeked? Those timings give you
+          something specific to change on the next retake.
+        </p>
+      </article>
+      <nav class="guide-related" aria-label="Related pages">
+        <a href="../player-stats/">CS2 Player Stats Guide →</a>
+        <a href="../../">Open the CS2 demo viewer →</a>
+      </nav>
+    </main>
+  </body>
+</html>

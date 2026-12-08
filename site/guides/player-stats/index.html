@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0f1218" />
+    <title>CS2 Player Stats Guide · awpy.gg</title>
+    <meta
+      name="description"
+      content="Learn how Awpy calculates ADR, KAST, trades, and Win Probability Added, and how to compare CS2 player stats across CT rounds, T rounds, and the whole match."
+    />
+    <link rel="canonical" href="https://awpy.gg/guides/player-stats/" />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="CS2 Player Stats Guide · awpy.gg" />
+    <meta property="og:url" content="https://awpy.gg/guides/player-stats/" />
+    <meta
+      property="og:description"
+      content="Learn how Awpy calculates ADR, KAST, trades, and Win Probability Added, and how to compare CS2 player stats across CT rounds, T rounds, and the whole match."
+    />
+    <link rel="icon" href="../../assets/awpy.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../../style.css" />
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="nav-inner">
+        <a class="brand" href="../../" aria-label="awpy.gg home"
+          ><img src="../../assets/awpy.svg" alt="" /><span
+            >awpy<span class="gg">.gg</span></span
+          ></a
+        >
+        <a class="guide-link guide-home" href="../../">Open the demo viewer</a>
+      </div>
+    </header>
+    <main class="guide-page">
+      <article>
+        <h1>How to read CS2 player stats</h1>
+        <p class="guide-intro">
+          Open <strong>Stats</strong> after parsing a demo to compare both
+          teams. Start with <strong>Match totals</strong>, then choose
+          <strong>CT</strong> or <strong>T</strong> to see what changed when a
+          player switched sides. Select a column heading to sort players within
+          each team.
+        </p>
+        <h2>ADR measures enemy health damage</h2>
+        <p>
+          Average damage per round is the health damage a player deals to
+          opponents divided by their rounds played. A finishing hit on an enemy
+          with 12 HP can add at most 12 damage. Dealing 765 damage over 10 T
+          rounds gives 76.5 T-side ADR.
+        </p>
+        <h2>KAST counts rounds with a contribution or survival</h2>
+        <p>
+          A round counts toward KAST if the player earned a
+          <strong>kill</strong> or <strong>assist</strong>,
+          <strong>survived</strong>, or had their death <strong>traded</strong>.
+          Each round counts once, even when several conditions apply. Qualifying
+          in 9 of 12 rounds gives 75% KAST.
+        </p>
+        <h2>Trades connect two kills</h2>
+        <p>
+          A player earns a trade kill by killing an opponent who killed a
+          teammate within the previous 5.25 seconds. If Alex dies and Sam
+          eliminates Alex’s killer two seconds later, Sam gets the trade. Alex’s
+          death being traded qualifies Alex for KAST that round.
+        </p>
+        <h2>WPA measures changes in round win probability</h2>
+        <p>
+          Win Probability Added uses Awpy’s CatBoost round-win model. At each
+          enemy hit or kill, Awpy compares the side’s win probability on that
+          tick with the previous tick. If the attacking side gained probability,
+          its distinct attacker–victim pairs split the gain equally. Each
+          attacker receives their share and the corresponding victim loses the
+          same amount.
+        </p>
+        <p>
+          For example, suppose CT win probability rises from 40% to 55% on a
+          tick with one CT attacker hitting one opponent. The attacker gets
+          +0.15 WPA and the victim gets −0.15. The table adds those values
+          across the selected rounds, so a match total can exceed +1.00. The
+          timeline graph also reflects changes such as a bomb plant that carry
+          no individual attack credit.
+        </p>
+        <h2>Openings, flash assists, and multikills</h2>
+        <p>
+          <strong>First kills</strong> and
+          <strong>first deaths</strong> identify the players on either end of a
+          round’s opening kill. <strong>Flash assists</strong> identify kills a
+          teammate helped set up by blinding the opponent. The multikill columns
+          count rounds. A three-kill round adds one to <strong>3K</strong> and
+          one to the multikill total. Knife rounds are excluded from the player
+          stats.
+        </p>
+        <p>
+          To investigate a stat, go back to <strong>Demo</strong> and choose a
+          round. The <strong>Encounters</strong> tab can take you to the opening
+          duel or the follow-up fight so you can see where each player stood.
+        </p>
+      </article>
+      <nav class="guide-related" aria-label="Related pages">
+        <a href="../demo-analysis/">CS2 Demo Analysis Guide →</a>
+        <a href="../../">Open the CS2 demo viewer →</a>
+      </nav>
+    </main>
+  </body>
+</html>

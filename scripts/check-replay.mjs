@@ -2,6 +2,7 @@ import { formatPlayerStat } from '../site/stats-table.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
+import { roundEncounters } from '../site/encounters.js';
 import { Frames, roundWindows } from '../site/replay.js';
 import { matchPlayerStats } from '../site/player-stats.js';
 import { matchScoreboard, roundPhases } from '../site/scoreboard.js';
@@ -25,6 +26,51 @@ const frames = new Frames(
 );
 const rounds = roundWindows(meta, frames);
 assert.equal(meta.map, 'de_mirage');
+// Reference boundaries and counts from awpy.encounters.find on the same recording.
+const encounters = rounds.map((r) => roundEncounters(r, meta.rate));
+assert.deepEqual(
+  encounters.map((rows) => rows.length),
+  [9, 10, 7, 6, 9, 12, 8, 11, 12, 13, 16, 12, 14, 8, 10, 11, 16, 6],
+);
+assert.deepEqual(encounters[0].slice(0, 2), [
+  {
+    start: 2624,
+    end: 2624,
+    members: ['76561198113666193', '76561198304115519'],
+    kills: 0,
+    reason: 'membership_change',
+  },
+  {
+    start: 2628,
+    end: 2639,
+    members: ['76561197978835160', '76561198113666193', '76561198304115519'],
+    kills: 1,
+    reason: 'death',
+  },
+]);
+const quiet = { freeze_end_tick: 1, end_tick: 130, attacks: [], events: [] };
+assert.deepEqual(roundEncounters(quiet, 64), []);
+const pair = (attacker, victim) => ({ attacker, victim });
+const simultaneous = roundEncounters(
+  {
+    ...quiet,
+    attacks: [
+      { tick: 1, pairs: [pair('1', '2'), pair('3', '4')] },
+      { tick: 65, pairs: [pair('1', '2')] },
+      { tick: 66, pairs: [pair('3', '4')] },
+    ],
+  },
+  64,
+);
+assert.deepEqual(
+  simultaneous.map(({ start, end, reason }) => [start, end, reason]),
+  [
+    [1, 65, 'inactivity'],
+    [1, 1, 'inactivity'],
+    [66, 66, 'round_end'],
+  ],
+);
+
 const openingKill = rounds[0].events.find(
   (e) => e.tick === 2639 && e.kind === 'kill',
 );

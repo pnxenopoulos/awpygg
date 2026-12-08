@@ -162,7 +162,7 @@ export function roundWindows(metadata, frames) {
       attacks: attacks?.filter(
         ({ tick }) =>
           r.freeze_end_tick != null &&
-          tick > r.freeze_end_tick &&
+          tick >= r.freeze_end_tick &&
           tick <= r.end_tick,
       ),
       events: metadata.events

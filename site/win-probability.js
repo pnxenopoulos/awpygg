@@ -136,8 +136,11 @@ export function roundWpa(model, map, frames, round, rate) {
   const score = roundScorer(model, map, frames, round, rate);
   if (!score || !round.attacks) return null;
   const totals = new Map();
+  const attacks = round.attacks.filter(
+    ({ tick }) => tick > round.freeze_end_tick,
+  );
   let scoredTicks = 0;
-  for (const { tick, pairs } of round.attacks) {
+  for (const { tick, pairs } of attacks) {
     const index = frames.lowerBound(tick);
     if (frames.ticks[index] !== tick || frames.ticks[index - 1] !== tick - 1)
       continue;
@@ -156,5 +159,5 @@ export function roundWpa(model, map, frames, round, rate) {
       totals.set(victim, (totals.get(victim) ?? 0) - share);
     }
   }
-  return scoredTicks || !round.attacks.length ? totals : null;
+  return scoredTicks || !attacks.length ? totals : null;
 }

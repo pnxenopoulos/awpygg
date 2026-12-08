@@ -6,6 +6,7 @@ import {
   sideName,
   timecode,
 } from './replay.js';
+import { roundEncounters } from './encounters.js';
 import { matchScoreboard } from './scoreboard.js';
 import { EventTimeline, outcomeIcon, phaseNames } from './timeline.js';
 import { roundProbabilities } from './win-probability.js';
@@ -209,6 +210,16 @@ async function showMatch(meta, buffer, fileName, token) {
   buildRoster();
   showPlayerSummary(null);
   buildRoundList();
+  $('encounter-round').replaceChildren(
+    ...rounds.map((r, index) => {
+      const option = new Option(
+        String(r.round_num) + (r.is_knife_round ? ' (knife)' : ''),
+        index,
+      );
+      option.disabled = r.lo > r.hi;
+      return option;
+    }),
+  );
   chooseRound(first);
 }
 
@@ -827,26 +838,106 @@ for (const kind of ['dragover', 'drop'])
       openFile(e.dataTransfer.files[0]);
   });
 
+const encounterReasons = {
+  death: 'Player died',
+  membership_change: 'Participants changed',
+  inactivity: 'Contact lost',
+  round_end: 'Round ended',
+};
+
+function showEncounters() {
+  const r = round();
+  $('encounter-round').value = roundIndex;
+  const fights = (r.encounters ??= roundEncounters(r, rate()));
+  const message = fights.length
+    ? fights.length +
+      (fights.length === 1 ? ' encounter' : ' encounters') +
+      ' in round ' +
+      r.round_num
+    : 'No enemy encounters recorded in round ' + r.round_num;
+  $('encounter-count').textContent = message;
+  const list = $('encounter-list');
+  list.replaceChildren();
+  for (const fight of fights) {
+    const index = Math.min(r.hi, frames.lowerBound(fight.start));
+    const players = new Map(frames.read(index).map((p) => [p.id, p]));
+    const sides = new Map([
+      [3, []],
+      [2, []],
+    ]);
+    for (const id of fight.members) {
+      const p = players.get(id),
+        stats = metadata.round_stats?.[roundIndex]?.[id];
+      const side = p?.side === 3 || p?.side === 2 ? p.side : stats?.side;
+      if (!sides.has(side)) sides.set(side, []);
+      sides.get(side).push(p?.name || stats?.name || id);
+    }
+    const row = el('li'),
+      button = el('button', 'encounter-row');
+    button.type = 'button';
+    const when = el(
+      'span',
+      'encounter-time',
+      timecode((fight.start - r.start) / rate()),
+    );
+    when.append(el('small', '', 'Tick ' + fight.start.toLocaleString('en-US')));
+    const participants = el('span', 'encounter-players');
+    for (const [side, names] of sides) {
+      if (!names.length) continue;
+      const group = el('span', side === 3 ? 'ct' : side === 2 ? 't' : '');
+      group.append(
+        el('small', '', side === 3 ? 'CT' : side === 2 ? 'T' : 'Player'),
+        document.createTextNode(names.sort().join(', ')),
+      );
+      participants.append(group);
+    }
+    const result = fight.kills
+      ? fight.kills + (fight.kills === 1 ? ' kill' : ' kills')
+      : encounterReasons[fight.reason];
+    button.append(
+      when,
+      participants,
+      el('span', 'encounter-result', result),
+      el('span', 'encounter-jump', 'View →'),
+    );
+    button.onclick = () => {
+      setMatchTab('demo');
+      seekTick(frames.ticks[index]);
+      $('stage').focus({ preventScroll: true });
+      $('map-panel').scrollIntoView({ block: 'nearest' });
+    };
+    row.append(button);
+    list.append(row);
+  }
+}
+
+$('encounter-round').onchange = (event) => {
+  chooseRound(Number(event.target.value));
+  showEncounters();
+};
+
+const matchTabs = ['demo', 'stats', 'encounters'];
 function setMatchTab(view) {
-  for (const name of ['demo', 'stats']) {
+  for (const name of matchTabs) {
     const active = name === view;
     const tab = $(name + '-tab');
     tab.setAttribute('aria-selected', String(active));
     tab.tabIndex = active ? 0 : -1;
     $(name + '-panel').hidden = !active;
   }
-  if (view === 'stats') stopPlayback();
+  if (view !== 'demo') stopPlayback();
+  if (view === 'encounters') showEncounters();
 }
-for (const name of ['demo', 'stats']) {
+for (const [index, name] of matchTabs.entries()) {
   const tab = $(name + '-tab');
   tab.onclick = () => setMatchTab(name);
   tab.onkeydown = (event) => {
-    const other = name === 'demo' ? 'stats' : 'demo';
+    const count = matchTabs.length;
     const target = {
-      ArrowRight: other,
-      ArrowLeft: other,
-      Home: 'demo',
-      End: 'stats',
+      ArrowRight: matchTabs[(index + 1) % count],
+      ArrowLeft: matchTabs[(index + count - 1) % count],
+      Home: matchTabs[0],
+      End: matchTabs.at(-1),
     }[event.key];
     if (!target) return;
     event.preventDefault();

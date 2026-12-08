@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 — 2026-12-08
+
+- Browse combat encounters by round and jump to their first recorded contact on the tactical map.
+- The homepage now links to guides for CS2 demo analysis and player statistics, including trades, KAST, ADR and WPA.
+
 ## 0.2.0 — 2026-12-08
 
 - The playback slider now separates the win-probability graph from the event timeline. Event tooltips identify participants in their side colors and show who threw a grenade.

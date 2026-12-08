@@ -6,9 +6,20 @@
     <meta name="theme-color" content="#0f1218" />
     <meta
       name="description"
-      content="Explore Counter-Strike 2 demos round by round with Awpy. Open a demo to inspect player positions, equipment and recorded ticks in your browser."
+      content="Analyze Counter-Strike 2 demos in your browser. Replay rounds, track utility, and review player stats including ADR, KAST, trades, and Win Probability Added."
     />
-    <title>awpy.gg - Counter-Strike 2 demo viewer</title>
+    <title>CS2 Demo Viewer &amp; Replay Analysis · awpy.gg</title>
+    <link rel="canonical" href="https://awpy.gg/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://awpy.gg/" />
+    <meta
+      property="og:title"
+      content="CS2 Demo Viewer &amp; Replay Analysis · awpy.gg"
+    />
+    <meta
+      property="og:description"
+      content="Replay Counter-Strike 2 rounds on a tactical map, jump to encounters, and compare player stats. Your demo stays in your browser."
+    />
     <link rel="icon" href="./assets/awpy.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./style.css" />
     <script type="module" src="./app.js"></script>
@@ -116,8 +127,11 @@
     <main id="home">
       <section class="library" aria-labelledby="home-title">
         <div class="library-head">
-          <h1 id="home-title">Demo viewer</h1>
-          <p>Open a CS2 demo to explore its rounds, players and utility.</p>
+          <h1 id="home-title">Counter-Strike 2 demo analysis</h1>
+          <p>
+            Open a CS2 .dem file to replay rounds on a tactical map, follow
+            grenades, and see how each fight changed win probability.
+          </p>
         </div>
         <button class="home-drop" id="home-file">
           <svg><use href="#i-open" /></svg>
@@ -137,6 +151,22 @@
             >Powered by Awpy</a
           >
         </div>
+        <nav class="guide-links" aria-label="Analysis guides">
+          <a href="./guides/demo-analysis/"
+            ><strong>CS2 demo analysis guide</strong
+            ><span
+              >Open a replay, find a fight, and follow the round on the
+              map.</span
+            ></a
+          >
+          <a href="./guides/player-stats/"
+            ><strong>CS2 player stats guide</strong
+            ><span
+              >Read ADR, KAST, trades, and WPA for the match or either
+              side.</span
+            ></a
+          >
+        </nav>
       </section>
     </main>
     <main id="viewer" hidden>
@@ -177,6 +207,16 @@
           tabindex="-1"
         >
           Stats
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="encounters-tab"
+          aria-controls="encounters-panel"
+          aria-selected="false"
+          tabindex="-1"
+        >
+          Encounters
         </button>
       </div>
       <div id="demo-panel" role="tabpanel" aria-labelledby="demo-tab">
@@ -422,7 +462,16 @@
         hidden
       >
         <div class="stats-bar">
-          <h2>Player statistics</h2>
+          <div class="stats-title">
+            <h2>Player statistics</h2>
+            <a
+              class="guide-link"
+              href="./guides/player-stats/"
+              target="_blank"
+              rel="noopener"
+              >Stats guide</a
+            >
+          </div>
           <fieldset id="stats-filter" aria-label="Playing side">
             <label
               ><input
@@ -455,6 +504,23 @@
             aria-label="Player statistics by team"
           ></table>
         </div>
+      </section>
+      <section
+        id="encounters-panel"
+        class="panel"
+        role="tabpanel"
+        aria-labelledby="encounters-tab"
+        hidden
+      >
+        <div class="stats-bar">
+          <h2>Round encounters</h2>
+          <label class="encounter-filter"
+            >Round
+            <select id="encounter-round"></select
+          ></label>
+        </div>
+        <p id="encounter-count" role="status"></p>
+        <ol id="encounter-list"></ol>
       </section>
     </main>
     <input type="file" id="file" accept=".dem" hidden />
