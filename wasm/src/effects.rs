@@ -1,0 +1,311 @@
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use awpy::{Entity, FieldValue, GameEvent, Parser, Serializer, Shot, WeaponSlot};
+use serde::Serialize;
+
+type Point = [i32; 3];
+
+#[derive(Serialize)]
+pub struct Effects {
+    plant_positions: BTreeMap<i32, Point>,
+    flights: Vec<Flight>,
+    areas: Vec<Area>,
+    bursts: Vec<Burst>,
+    shots: BTreeMap<String, Vec<i32>>,
+}
+
+#[derive(Serialize)]
+struct Flight {
+    kind: String,
+    start: i32,
+    end: i32,
+    // Tick and world XYZ. Awpy emits the first sample and each observed change.
+    points: Vec<[i32; 4]>,
+}
+
+#[derive(Serialize)]
+struct Area {
+    kind: &'static str,
+    start: i32,
+    end: i32,
+    center: Point,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    cells: Vec<(i32, Vec<Point>)>,
+}
+
+#[derive(Serialize)]
+struct Burst {
+    tick: i32,
+    kind: &'static str,
+    at: Point,
+    #[serde(skip)]
+    entity: Option<i32>,
+}
+
+fn coordinates(x: f32, y: f32, z: f32) -> Point {
+    [x, y, z].map(|v| v.round() as i32)
+}
+
+fn burst(event: &GameEvent) -> Option<Burst> {
+    let kind = match event.name.as_str() {
+        "hegrenade_detonate" => "he",
+        "flashbang_detonate" => "flashbang",
+        "smokegrenade_detonate" => "smoke",
+        "inferno_startburn" => "fire",
+        "decoy_detonate" => "decoy",
+        _ => return None,
+    };
+    let value = |k| {
+        event
+            .keys
+            .iter()
+            .find(|(name, _)| name == k)
+            .map(|(_, v)| v)
+    };
+    let coord = |k| value(k)?.parse::<f32>().ok().filter(|v| v.is_finite());
+    Some(Burst {
+        tick: event.tick,
+        kind,
+        at: coordinates(coord("x")?, coord("y")?, coord("z")?),
+        entity: value("entityid").and_then(|v| v.parse().ok()),
+    })
+}
+
+// Modern demos network world-space flame positions. Older builds network XYZ
+// offsets from the inferno origin. Inspect the demo's serializer for each layout.
+struct FlameKeys {
+    burning: Option<u64>,
+    position: Option<u64>,
+    delta: [Option<u64>; 3],
+}
+
+struct InfernoKeys {
+    count: Option<u64>,
+    flames: Vec<FlameKeys>,
+}
+
+impl InfernoKeys {
+    fn new(ser: &Serializer) -> Self {
+        let flames = (0..64)
+            .map(|i| {
+                let key = |name: &str| ser.resolve_field_key(&format!("{name}.{i}"));
+                FlameKeys {
+                    burning: key("m_bFireIsBurning"),
+                    position: key("m_firePositions"),
+                    delta: ["m_fireXDelta", "m_fireYDelta", "m_fireZDelta"].map(key),
+                }
+            })
+            .collect();
+        Self {
+            count: ser.resolve_field_key("m_fireCount"),
+            flames,
+        }
+    }
+
+    fn burning_cells(&self, entity: &Entity, origin: Point) -> Option<Vec<Point>> {
+        entity.field_value(self.count)?;
+        let count = entity.get_i64(self.count).clamp(0, 64) as usize;
+        let mut points = Vec::new();
+        for keys in &self.flames[..count] {
+            keys.burning?;
+            if !entity.get_bool(keys.burning) {
+                continue;
+            }
+            let point = match entity.field_value(keys.position) {
+                Some(FieldValue::Vector3(v)) => coordinates(v[0], v[1], v[2]),
+                _ if keys.delta.iter().all(Option::is_some) => {
+                    std::array::from_fn(|i| origin[i] + entity.get_i64(keys.delta[i]) as i32)
+                }
+                _ => return None,
+            };
+            points.push(point);
+        }
+        Some(points)
+    }
+}
+
+// Awpy's plant event locates the planter. Prefer the planted device's own
+// network origin, which can arrive in a later packet than the game event.
+fn planted_position(ctx: &awpy::Context) -> Option<Point> {
+    let serializer = ctx.serializers().get("CPlantedC4")?;
+    let entity = ctx.entities().iter().map(|(_, e)| e).find(|e| {
+        e.active
+            && e.class_name.as_ref() == "CPlantedC4"
+            && e.get_bool(serializer.resolve_field_key("m_bBombTicking"))
+    })?;
+    let axis = |name| {
+        let field = |part| {
+            serializer.resolve_field_key(&format!(
+                "CBodyComponent.m_skeletonInstance.m_vecOrigin.m_{part}{name}"
+            ))
+        };
+        let cell = field("cell");
+        let offset = field("vec");
+        entity.field_value(cell)?;
+        entity.field_value(offset)?;
+        Some(
+            awpy::cell_to_world(entity.get_i64(cell) as i32, entity.get_f32(offset)).round() as i32,
+        )
+    };
+    Some([axis("X")?, axis("Y")?, axis("Z")?])
+}
+
+pub fn collect(
+    parser: &Parser,
+    shots: &[Shot],
+    scoreboard: &mut super::scoreboard::Scoreboard,
+) -> awpy::Result<Effects> {
+    let projectiles = parser.projectiles()?;
+    let mut areas = Vec::new();
+    let mut fire_windows: HashMap<(i32, u32), Vec<usize>> = HashMap::new();
+    for f in projectiles.fires {
+        fire_windows
+            .entry((f.entity_id, f.entity_serial))
+            .or_default()
+            .push(areas.len());
+        areas.push(Area {
+            kind: "fire",
+            start: f.start_tick,
+            end: f.end_tick,
+            center: coordinates(f.x, f.y, f.z),
+            cells: Vec::new(),
+        });
+    }
+    let mut smoke_windows = HashMap::new();
+    for s in projectiles.smokes {
+        smoke_windows.insert((s.entity_id, s.entity_serial), (s.start_tick, s.end_tick));
+        areas.push(Area {
+            kind: "smoke",
+            start: s.start_tick,
+            end: s.end_tick,
+            center: coordinates(s.x, s.y, s.z),
+            cells: Vec::new(),
+        });
+    }
+
+    super::report_progress("events", 0);
+    let mut plant_positions = BTreeMap::new();
+    let mut pending_plant = None;
+    let mut bursts = Vec::new();
+    let mut inferno_keys = None;
+    parser.run_to_end_with_events_filtered(
+        &HashSet::from(["CInferno", "CCSTeam", "CCSGameRulesProxy", "CPlantedC4"]),
+        |ctx, events| {
+            scoreboard.observe(ctx, events);
+            for e in events {
+                match e.name.as_str() {
+                    "bomb_planted" => pending_plant = Some(e.tick),
+                    "bomb_defused" | "bomb_exploded" | "round_end" => pending_plant = None,
+                    _ => {}
+                }
+            }
+            if let Some(start) = pending_plant
+                && let Some(position) = planted_position(ctx)
+            {
+                plant_positions.insert(start, position);
+                pending_plant = None;
+            }
+            bursts.extend(events.iter().filter_map(burst));
+            let Some(serializer) = ctx.serializers().get("CInferno") else {
+                return;
+            };
+            let keys = inferno_keys.get_or_insert_with(|| InfernoKeys::new(serializer));
+            for &idx in ctx.entities().updated_indices() {
+                let Some(entity) = ctx.entities().get(idx) else {
+                    continue;
+                };
+                if !entity.active || entity.class_name.as_ref() != "CInferno" {
+                    continue;
+                }
+                let id = entity.id();
+                let Some(windows) = fire_windows.get(&(id.index, id.serial)) else {
+                    continue;
+                };
+                for &index in windows {
+                    let area = &mut areas[index];
+                    let tick = ctx.tick();
+                    if tick < area.start || tick > area.end {
+                        continue;
+                    }
+                    if let Some(cells) = keys.burning_cells(entity, area.center)
+                        && area
+                            .cells
+                            .last()
+                            .is_none_or(|(_, previous)| *previous != cells)
+                    {
+                        area.cells.push((tick, cells));
+                    }
+                }
+            }
+        },
+    )?;
+
+    // A slot can be reused, and one projectile can leave and re-enter the PVS.
+    // Keep each observed stretch separate so the map never invents a connecting flight.
+    let mut tracks = BTreeMap::new();
+    for g in projectiles.grenades {
+        let track = tracks
+            .entry((g.entity_id, g.entity_serial, g.start_tick))
+            .or_insert_with(|| Flight {
+                kind: g.grenade_type,
+                start: g.start_tick,
+                end: g.end_tick,
+                points: Vec::new(),
+            });
+        let [x, y, z] = coordinates(g.x, g.y, g.z);
+        track.points.push([g.tick, x, y, z]);
+    }
+    let mut flights = Vec::new();
+    for ((id, serial, _), mut track) in tracks {
+        if track.kind == "smoke"
+            && let Some(&(deployed, expired)) = smoke_windows.get(&(id, serial))
+            && track.start <= expired
+        {
+            track.end = track.end.min(deployed - 1);
+        }
+        for det in &bursts {
+            if det.entity == Some(id)
+                && det.kind == track.kind
+                && det.tick >= track.start
+                && det.tick <= track.end
+            {
+                track.end = det.tick - 1;
+            }
+        }
+        track.points.retain(|p| p[0] <= track.end);
+        if !track.points.is_empty() {
+            flights.push(track);
+        }
+    }
+
+    let guns: HashSet<_> = awpy::weapons::weapon_classes()
+        .filter_map(awpy::weapon_info)
+        .filter(|w| {
+            matches!(w.slot, WeaponSlot::Primary | WeaponSlot::Secondary) || w.name == "taser"
+        })
+        .map(|w| w.name)
+        .collect();
+    let mut shot_ticks: BTreeMap<String, Vec<i32>> = BTreeMap::new();
+    for shot in shots {
+        let weapon = shot
+            .weapon
+            .trim_start_matches("weapon_")
+            .trim_end_matches("_off");
+        if !guns.contains(weapon) {
+            continue;
+        }
+        if let Some(name) = shot.name.as_ref() {
+            shot_ticks
+                .entry(super::identity(shot.steamid, name))
+                .or_default()
+                .push(shot.tick);
+        }
+    }
+    Ok(Effects {
+        plant_positions,
+        flights,
+        areas,
+        bursts,
+        shots: shot_ticks,
+    })
+}

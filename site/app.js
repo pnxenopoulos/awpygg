@@ -1,0 +1,891 @@
+import {
+  Frames,
+  roundWindows,
+  reasons,
+  prettyMap,
+  sideName,
+  timecode,
+} from './replay.js';
+import { matchScoreboard } from './scoreboard.js';
+import { EventTimeline, outcomeIcon, phaseNames } from './timeline.js';
+import { roundProbabilities } from './win-probability.js';
+import { matchPlayerStats } from './player-stats.js';
+import { StatsTable, formatPlayerStat, wpaField } from './stats-table.js';
+import { Radar } from './radar.js';
+import { RoundEffects } from './effects.js';
+import { grenadeKinds, itemName, itemUrl } from './equipment.js';
+
+const $ = (id) => document.getElementById(id);
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function image(src, cls = '') {
+  const img = el('img', cls);
+  img.src = src;
+  img.alt = '';
+  return img;
+}
+async function fetchFile(path) {
+  const res = await fetch(path);
+  if (!res.ok) throw Error('Could not load ' + path + ' (' + res.status + ').');
+  return res;
+}
+const mapCatalog = fetchFile('./assets/game/maps.json').then((r) => r.json());
+const dialog = $('open-dialog');
+let metadata,
+  frames,
+  rounds = [],
+  roundIndex = 0,
+  frameIndex = -1,
+  selected = null,
+  transform,
+  mapKey;
+let worker = null,
+  loadId = 0,
+  animation = 0,
+  playing = false,
+  anchorTick = 0,
+  anchorTime = 0;
+let roundEffects, matchScore, playerStats;
+let modelRequest,
+  winModel,
+  winSamples = [];
+const statsTable = new StatsTable($('stats-table'), $('stats-filter'));
+let activeReplay = null;
+const timeline = new EventTimeline($('events'), $('phase-bands'), (tick) =>
+  seekTick(frames.ticks[Math.min(round().hi, frames.lowerBound(tick))]),
+);
+
+let currentPlayers = [],
+  playerRows = new Map(),
+  teamRows = new Map();
+const radar = new Radar($('canvas'), (id) => selectPlayer(id));
+const round = () => rounds[roundIndex];
+const currentTick = () => frames.ticks[frameIndex];
+const rate = () => metadata.rate || 64;
+const shortTeam = (name) =>
+  ({ 'B8 Esports': 'B8', 'Team Vitality': 'Vitality' })[name] ?? name;
+const outcome = (r) => reasons[r.reason] ?? r.reason_name.replaceAll('_', ' ');
+const toolButtons = ['play', 'next', 'previous', 'seek', 'speed'];
+toolButtons.forEach((id) => ($(id).disabled = true));
+
+function copyControl(button, status) {
+  let timer;
+  button.onclick = async () => {
+    const value = button.value;
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      if (button.value === value) window.prompt(button.title, value);
+      return;
+    }
+    if (button.value !== value) return;
+    clearTimeout(timer);
+    status.textContent = 'Copied';
+    timer = setTimeout(() => {
+      status.textContent = '';
+    }, 1800);
+  };
+  return (value) => {
+    clearTimeout(timer);
+    status.textContent = '';
+    button.value = value ?? '';
+    button.setAttribute('aria-description', button.value);
+    button.querySelector('code').textContent = button.value;
+    button.parentElement.hidden = !value;
+  };
+}
+const setSteamId = copyControl($('steam-id'), $('steam-status'));
+
+function observedSites(events) {
+  const sites = new Map();
+  for (const e of events) {
+    if (
+      e.kind !== 'finish_plant' ||
+      !['A', 'B'].includes(e.site) ||
+      ![e.x, e.y, e.z].every(Number.isFinite)
+    )
+      continue;
+    const point = sites.get(e.site) ?? { name: e.site, x: 0, y: 0, z: 0, n: 0 };
+    point.x += e.x;
+    point.y += e.y;
+    point.z += e.z;
+    point.n++;
+    sites.set(e.site, point);
+  }
+  return [...sites.values()].map((p) => ({
+    ...p,
+    x: p.x / p.n,
+    y: p.y / p.n,
+    z: p.z / p.n,
+  }));
+}
+
+async function showMatch(meta, buffer, fileName, token) {
+  modelRequest ??= fetchFile('./assets/models/catboost-round-win-v1.json')
+    .then((response) => response.json())
+    .catch(() => {
+      modelRequest = null;
+      return null;
+    });
+  const [maps, model] = await Promise.all([mapCatalog, modelRequest]);
+  if (token !== loadId || !dialog.open) return;
+  const decoded = new Frames(buffer);
+  const windows = roundWindows(meta, decoded);
+  const first = windows.findIndex((r) => r.lo <= r.hi);
+  if (first < 0)
+    throw Error('No player positions were recorded within a completed round.');
+  stopPlayback();
+  metadata = meta;
+  winModel = model;
+  frames = decoded;
+  rounds = windows;
+  selected = null;
+  frameIndex = -1;
+  mapKey = (meta.map || 'Unknown')
+    .split('/')
+    .pop()
+    .replace(/\.vpk$/i, '');
+  const knownMap = Object.hasOwn(maps, mapKey);
+  transform = knownMap ? maps[mapKey] : frames.worldTransform();
+  $('floor').hidden = !transform?.verticalsections?.lower;
+  $('floor').value = 'upper';
+  radar.sites = observedSites(meta.events);
+  radar.update([], null, null);
+  zoom(1);
+  radar.configure(mapKey, transform);
+  document.querySelector('.scenery').style.backgroundImage = knownMap
+    ? 'url("./assets/game/scenery/' + mapKey + '.webp")'
+    : 'none';
+  document.querySelector('.match-badge')?.remove();
+  if (knownMap)
+    document
+      .querySelector('.match-details')
+      .before(image('./assets/game/badges/' + mapKey + '.svg', 'match-badge'));
+  $('map-name').textContent = prettyMap(mapKey);
+  $('stage-map').textContent = mapKey.toUpperCase();
+  $('tick-rate').textContent = Math.round(rate()) + ' tick';
+  $('round-total').textContent = rounds.length + ' rounds';
+  $('round-count').textContent = rounds.length;
+  $('file-name').textContent = fileName;
+  $('file-name').title = fileName;
+  matchScore = matchScoreboard(meta, rounds, frames);
+  playerStats = matchPlayerStats(
+    meta,
+    rounds,
+    frames,
+    matchScore,
+    winModel,
+    mapKey,
+  );
+  const names = matchScore.names.map(shortTeam);
+  statsTable.setMatch(names, playerStats.teams);
+  setMatchTab('demo');
+  const scores = matchScore.final;
+  const title = $('match-title');
+  title.replaceChildren(
+    el('span', 'team-name', names[0]),
+    el('span', 'match-score', scores ? scores.join(' – ') : 'vs'),
+    el('span', 'team-name', names[1]),
+  );
+  title.setAttribute(
+    'aria-label',
+    [names[0], scores?.join(' to ') || 'versus', names[1]].join(' '),
+  );
+  $('match-result').textContent =
+    matchScore.complete && scores
+      ? matchScore.winner === null
+        ? 'Final · Draw'
+        : 'Final · ' + names[matchScore.winner] + ' won'
+      : 'Recorded score';
+  activeReplay = crypto.randomUUID();
+  const url = new URL(location.href);
+  url.searchParams.set('demo', 'local');
+  history.pushState({ replay: activeReplay }, '', url);
+  setView(true);
+  buildRoster();
+  showPlayerSummary(null);
+  buildRoundList();
+  chooseRound(first);
+}
+
+function buildRoundList() {
+  const nav = $('round-list');
+  const names = matchScore.names.map(shortTeam);
+  const namedScore = (score) =>
+    names[0] + ' ' + score.join('–') + ' ' + names[1];
+  function heading(label, detail) {
+    const h = el('div', 'round-group');
+    h.append(el('strong', '', label));
+    if (detail) h.append(el('small', '', detail));
+    nav.append(h);
+  }
+  nav.replaceChildren();
+  rounds.forEach((r, index) => {
+    const row = matchScore.rows[index],
+      prev = matchScore.rows[index - 1];
+    if (!prev || row.ot !== prev.ot || row.half !== prev.half) {
+      const period = row.half === 1 ? 'First half' : 'Second half';
+      let detail = names.join(' / ');
+      if (row.half === 2 && !row.ot) {
+        const halftime = row.halftime ?? prev?.score;
+        if (halftime) detail = 'Halftime · ' + namedScore(halftime);
+      }
+      if (row.ot && row.before) detail = namedScore(row.before);
+      const label = row.ot ? 'Overtime ' + row.ot + ' · ' + period : period;
+      heading(label, detail);
+    }
+    const button = el('button', 'round-row');
+    button.disabled = r.lo > r.hi;
+    const team = row.winner === null ? 'Draw' : names[row.winner];
+    const side = r.winner === 3 ? 'ct' : r.winner === 2 ? 't' : '';
+    const result = outcome(r);
+    const reason = el('span', 'round-reason ' + side);
+    reason.title = result;
+    reason.append(outcomeIcon(r.reason));
+    const win = el('span', 'winner ' + side);
+    if (side) win.append(image('./assets/game/teams/' + side + '.svg'));
+    win.append(el('span', 'round-result', team));
+    button.title = [
+      'Round ' + r.round_num,
+      row.winner === null ? 'Draw' : team + ' won as ' + sideName(r.winner),
+      result,
+      row.score ? namedScore(row.score) : '',
+      r.is_knife_round ? 'Knife round' : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    button.setAttribute('aria-label', button.title);
+    button.append(
+      el('span', 'number', String(r.round_num).padStart(2, '0')),
+      win,
+      el('span', 'round-score', row.score?.join('–') ?? '—'),
+      reason,
+    );
+    button.onclick = () => chooseRound(index);
+    nav.append(button);
+    if (
+      index === rounds.length - 1 &&
+      row.half === 1 &&
+      row.endPhase === 4 &&
+      row.score
+    )
+      heading('Halftime', namedScore(row.score));
+  });
+}
+
+function chooseRound(index) {
+  stopPlayback();
+  roundIndex = index;
+  const r = round();
+  for (const [side, team] of teamRows) {
+    const buy = matchScore.rows[index].buys[side - 2];
+    team.buy.hidden = !buy;
+    team.buy.textContent = buy?.label ?? '';
+    team.buy.title = buy
+      ? '$' + buy.value.toLocaleString('en-US') + ' in equipment at freeze end'
+      : '';
+  }
+  roundEffects = new RoundEffects(metadata.effects, r, rate());
+  const tick = r.freeze_end_tick ?? r.start;
+  for (const [n, button] of $('round-list')
+    .querySelectorAll('.round-row')
+    .entries())
+    button.setAttribute('aria-current', String(n === index));
+  $('timeline-round').textContent =
+    'Round ' + String(r.round_num).padStart(2, '0');
+  $('seek').min = r.start;
+  $('seek').max = r.end_tick;
+  $('duration').textContent = timecode((r.end_tick - r.start) / rate());
+  timeline.setRound(r, roundEffects.bursts, roundEffects.phases, rate());
+  winSamples = r.probabilities ??= roundProbabilities(
+    winModel,
+    mapKey,
+    frames,
+    r,
+    rate(),
+  );
+  drawWinPlot();
+  toolButtons.forEach((id) => ($(id).disabled = false));
+  frameIndex = -1;
+  seekTick(tick);
+}
+
+function plotX(tick) {
+  return (
+    (1000 * (tick - round().start)) /
+    Math.max(1, round().end_tick - round().start)
+  );
+}
+
+function drawWinPlot() {
+  $('win-plot').hidden = !winSamples.length;
+  if (!winSamples.length) return;
+  const x = (sample) => plotX(sample.tick).toFixed(2);
+  const y = (sample) => (100 * (1 - sample.ct)).toFixed(3);
+  const first = winSamples[0],
+    last = winSamples.at(-1);
+  let line = 'M' + x(first) + ' ' + y(first);
+  for (const sample of winSamples.slice(1))
+    line += 'H' + x(sample) + 'V' + y(sample);
+  $('win-line').setAttribute('d', line);
+  $('win-ct-area').setAttribute('d', line + 'V100H' + x(first) + 'Z');
+  $('win-t-area').setAttribute(
+    'd',
+    'M' + x(first) + ' 0H' + x(last) + 'V100H' + x(first) + 'Z',
+  );
+}
+
+function showWinProbability(tick) {
+  const sample = winSamples.findLast((p) => p.tick <= tick);
+  const ct = sample ? Math.round(100 * sample.ct) : null;
+  const ctLabel = sample ? 'CT ' + ct + '%' : '';
+  const tLabel = sample ? 'T ' + (100 - ct) + '%' : '';
+  const note = sample
+    ? ''
+    : winSamples.length
+      ? 'Starts at live play'
+      : 'Unavailable';
+  $('win-ct').textContent = ctLabel;
+  $('win-t').textContent = tLabel;
+  $('win-note').textContent = note;
+  if (winSamples.length) {
+    const x = plotX(tick);
+    $('win-marker').setAttribute('x1', x);
+    $('win-marker').setAttribute('x2', x);
+  }
+  return (
+    'Win probability ' + (sample ? ctLabel + ', ' + tLabel : note.toLowerCase())
+  );
+}
+
+// Both the plot and the range use the same tick scale and playhead.
+const plot = $('win-plot');
+function seekOnPlot(event) {
+  const bounds = plot.getBoundingClientRect();
+  const fraction = Math.max(
+    0,
+    Math.min(1, (event.clientX - bounds.left) / bounds.width),
+  );
+  seekTick(
+    Math.round(round().start + fraction * (round().end_tick - round().start)),
+  );
+}
+plot.onpointerdown = (event) => {
+  if (!event.isPrimary || event.button !== 0) return;
+  plot.setPointerCapture(event.pointerId);
+  $('seek').focus({ preventScroll: true });
+  seekOnPlot(event);
+};
+plot.onpointermove = (event) => {
+  if (plot.hasPointerCapture(event.pointerId)) seekOnPlot(event);
+};
+
+function buildRoster() {
+  const root = $('roster-list');
+  root.replaceChildren();
+  playerRows = new Map();
+  teamRows = new Map();
+  for (const side of [3, 2]) {
+    const block = el('section', 'team-block ' + (side === 3 ? 'ct' : 't'));
+    const title = el('div', 'team-title');
+    const status = el('small');
+    const buy = el('span', 'round-buy');
+    const count = el('span');
+    status.append(buy, count);
+    title.append(
+      image('./assets/game/teams/' + sideName(side).toLowerCase() + '.svg'),
+      el('strong', '', side === 3 ? 'Counter-Terrorists' : 'Terrorists'),
+      status,
+    );
+    block.append(title);
+    root.append(block);
+    teamRows.set(side, { block, buy, count, title });
+  }
+}
+function makePlayer(p) {
+  const button = el('button', 'player');
+  button.onclick = () => selectPlayer(p.id);
+  const name = el('span', 'name', p.name),
+    money = el('small'),
+    gun = el('img', 'gun'),
+    hp = el('span', 'health');
+  const number = el('span'),
+    bar = el('span', 'hp-bar'),
+    fill = el('i');
+  gun.alt = '';
+  gun.onerror = () => {
+    gun.hidden = true;
+  };
+  const gear = el('span', 'gear');
+  const armor = el('span', 'armor'),
+    armorValue = el('span');
+  armor.append(image(itemUrl('kevlar')), armorValue);
+  const helmet = image(itemUrl('helmet'), 'helmet');
+  const nades = el('span', 'nades');
+  gear.append(money, armor, helmet, nades);
+  bar.append(fill);
+  hp.append(number, bar);
+  button.append(name, gun, hp, gear);
+  return {
+    button,
+    money,
+    gun,
+    number,
+    fill,
+    armor,
+    armorValue,
+    helmet,
+    nades,
+    weapon: null,
+    loadout: null,
+  };
+}
+function updateGear(row, p) {
+  row.armorValue.textContent = p.armor;
+  row.armor.title = p.armor + ' armor';
+  row.armor.classList.toggle('absent', p.armor === 0);
+  row.helmet.classList.toggle('absent', !p.helmet);
+  row.helmet.title =
+    p.helmet === null
+      ? 'Helmet unavailable'
+      : p.helmet
+        ? 'Helmet equipped'
+        : 'No helmet';
+  const key = p.grenades?.join(',') ?? 'unknown';
+  if (key === row.loadout) return;
+  row.loadout = key;
+  row.nades.replaceChildren();
+  const items = [];
+  for (const [i, count] of (p.grenades ?? []).entries()) {
+    if (!count) continue;
+    const kind = grenadeKinds[i];
+    const slot = el('span', 'nade');
+    slot.title = itemName(kind) + (count > 1 ? ' ×' + count : '');
+    slot.append(image(itemUrl(kind)));
+    if (count > 1) slot.append(el('b', '', String(count)));
+    items.push(slot.title);
+    row.nades.append(slot);
+  }
+  row.nades.title =
+    items.join(', ') || (p.grenades ? 'No grenades' : 'Inventory unavailable');
+  if (!items.length)
+    row.nades.append(
+      el('span', 'empty-gear', p.grenades ? 'No grenades' : '—'),
+    );
+}
+const statFields = [
+  ['kills', 'Kills'],
+  ['deaths', 'Deaths'],
+  ['assists', 'Assists'],
+  ['adr', 'ADR', 'Average damage per round'],
+  ['kast', 'KAST', 'Rounds with a kill, assist, survival or traded death'],
+  wpaField,
+];
+function showPlayerSummary(player) {
+  $('player-summary').hidden = !player;
+  $('roster-list').hidden = !!player;
+  $('player-count').hidden = !!player;
+  $('roster-heading').textContent = player ? 'Player stats' : 'Players';
+  setSteamId(player && !player.id.startsWith('bot/') ? player.id : null);
+  if (!player) return;
+  $('summary-name').textContent = player.name;
+  const stats = playerStats.players.get(player.id);
+  $('summary-unavailable').hidden = !!stats;
+  const list = $('summary-values');
+  list.replaceChildren();
+  if (!stats) return;
+  for (const [key, label, description] of statFields) {
+    const cell = el('div', 'stat-' + key);
+    const term = el('dt', '', label);
+    if (description) term.title = description;
+    cell.append(term, el('dd', '', formatPlayerStat(key, stats[key])));
+    list.append(cell);
+  }
+}
+function selectPlayer(id) {
+  const previous = selected;
+  const player =
+    id === selected ? null : currentPlayers.find((p) => p.id === id);
+  selected = player?.id ?? null;
+  showPlayerSummary(player);
+  renderRoster(currentPlayers);
+  radar.update(currentPlayers, selected);
+  if (selected) {
+    $('back-players').focus({ preventScroll: true });
+    if (matchMedia('(max-width: 840px)').matches)
+      $('player-summary').scrollIntoView({ block: 'nearest' });
+  } else if (previous)
+    playerRows.get(previous)?.button.focus({ preventScroll: true });
+}
+$('back-players').onclick = () => selectPlayer(null);
+function renderRoster(players) {
+  const present = new Set(players.map((p) => p.id));
+  for (const [id, row] of playerRows) {
+    if (!present.has(id)) {
+      row.button.remove();
+      playerRows.delete(id);
+    }
+  }
+  for (const side of [3, 2]) {
+    const team = teamRows.get(side),
+      group = players.filter((p) => p.side === side);
+    const clan = group.map((p) => metadata.clans[p.id]).find(Boolean);
+    team.title.title = clan || sideName(side);
+    team.count.textContent =
+      group.filter((p) => p.hp > 0).length + '/' + group.length + ' alive';
+    group.forEach((p, n) => {
+      const row = playerRows.get(p.id) ?? makePlayer(p);
+      playerRows.set(p.id, row);
+      if (team.block.children[n + 1] !== row.button)
+        team.block.insertBefore(row.button, team.block.children[n + 1] ?? null);
+      row.button.classList.toggle('dead', p.hp <= 0);
+      row.button.setAttribute('aria-pressed', String(selected === p.id));
+      row.money.textContent = '$' + p.money.toLocaleString('en-US');
+      updateGear(row, p);
+      row.number.textContent = p.hp;
+      row.fill.style.width = Math.min(100, p.hp) + '%';
+      if (p.weapon !== row.weapon) {
+        row.weapon = p.weapon;
+        row.gun.hidden = !p.weapon;
+        if (p.weapon) row.gun.src = itemUrl(p.weapon);
+        else row.gun.removeAttribute('src');
+      }
+      row.gun.title = itemName(p.weapon);
+      row.button.title =
+        p.name +
+        ' · ' +
+        p.hp +
+        ' HP · ' +
+        p.armor +
+        ' armor · ' +
+        (p.weapon || 'Unarmed') +
+        (p.flags & 1 ? ' · C4' : '') +
+        (p.flags & 2 ? ' · Defuse kit' : '') +
+        ' · ' +
+        row.helmet.title +
+        ' · ' +
+        row.nades.title;
+      row.button.setAttribute('aria-label', row.button.title);
+    });
+  }
+  $('player-count').textContent = players.length;
+}
+
+function renderFrame(index) {
+  if (index === frameIndex) return;
+  frameIndex = index;
+  const tick = currentTick(),
+    r = round();
+  currentPlayers = frames.read(index);
+  radar.update(currentPlayers, selected, roundEffects.at(tick));
+  if (!selected) renderRoster(currentPlayers);
+  $('tick').textContent = tick.toLocaleString('en-US');
+  $('elapsed').textContent = timecode((tick - r.start) / rate());
+  $('seek').value = tick;
+  $('seek').style.setProperty(
+    '--pct',
+    (100 * (tick - r.start)) / Math.max(1, r.end_tick - r.start) + '%',
+  );
+  $('seek').setAttribute(
+    'aria-valuetext',
+    'Tick ' +
+      tick +
+      ', ' +
+      $('elapsed').textContent +
+      ', ' +
+      showWinProbability(tick),
+  );
+  const phase = roundEffects.phases.find(
+    (span) => tick >= span.start && tick < span.end,
+  );
+  $('phase').textContent =
+    index === r.hi ? outcome(r) : phase ? phaseNames[phase.kind] : 'In play';
+  $('phase').dataset.phase = index === r.hi ? 'ended' : (phase?.kind ?? 'live');
+  $('previous').disabled = index <= r.lo;
+  $('next').disabled = index >= r.hi;
+}
+
+function frameAt(tick) {
+  return Math.max(
+    round().lo,
+    Math.min(round().hi, frames.lowerBound(tick + 1) - 1),
+  );
+}
+function seekTick(tick) {
+  if (!round()) return;
+  stopPlayback();
+  renderFrame(frameAt(Number(tick)));
+}
+function step(direction) {
+  if (!round()) return;
+  stopPlayback();
+  renderFrame(
+    Math.max(round().lo, Math.min(round().hi, frameIndex + direction)),
+  );
+}
+function setPlayButton() {
+  $('play')
+    .querySelector('use')
+    .setAttribute('href', playing ? '#i-pause' : '#i-play');
+  $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
+}
+function stopPlayback() {
+  playing = false;
+  cancelAnimationFrame(animation);
+  setPlayButton();
+}
+function togglePlayback() {
+  if (!round()) return;
+  if (playing) {
+    stopPlayback();
+    return;
+  }
+  if (frameIndex === round().hi) renderFrame(round().lo);
+  playing = true;
+  setPlayButton();
+  anchorTick = currentTick();
+  anchorTime = performance.now();
+  function advance(now) {
+    if (!playing) return;
+    const tick =
+      anchorTick +
+      Math.floor(
+        ((now - anchorTime) / 1000) * rate() * Number($('speed').value),
+      );
+    renderFrame(frameAt(tick));
+    if (frameIndex >= round().hi) stopPlayback();
+    else animation = requestAnimationFrame(advance);
+  }
+  animation = requestAnimationFrame(advance);
+}
+$('speed').onchange = () => {
+  if (playing) {
+    anchorTick = currentTick();
+    anchorTime = performance.now();
+  }
+};
+$('play').onclick = togglePlayback;
+$('previous').onclick = () => step(-1);
+$('next').onclick = () => step(1);
+$('seek').oninput = (e) => seekTick(e.target.value);
+$('seek').onkeydown = (e) => {
+  if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+    e.preventDefault();
+    step(e.key === 'ArrowRight' ? 1 : -1);
+  }
+};
+document.addEventListener('keydown', (e) => {
+  if (
+    $('viewer').hidden ||
+    $('demo-panel').hidden ||
+    e.target.closest('[role=tablist]') ||
+    document.querySelector('dialog[open]') ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.altKey ||
+    /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)
+  )
+    return;
+  if (e.code === 'Space' && e.target.tagName !== 'BUTTON') {
+    e.preventDefault();
+    togglePlayback();
+  }
+  if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+    e.preventDefault();
+    step(e.key === 'ArrowRight' ? 1 : -1);
+  }
+});
+function zoom(value, pointer) {
+  radar.setZoom(value, pointer);
+  $('zoom-value').textContent = radar.zoom.toFixed(1) + '×';
+  $('zoom-in').disabled = radar.zoom === 3;
+  $('zoom-out').disabled = radar.zoom === 1;
+}
+$('zoom-in').onclick = () => zoom(radar.zoom + 0.5);
+$('zoom-out').onclick = () => zoom(radar.zoom - 0.5);
+$('recenter').onclick = () => zoom(1);
+$('floor').onchange = () =>
+  radar.configure(mapKey, transform, $('floor').value === 'lower');
+$('stage').addEventListener(
+  'wheel',
+  (event) => {
+    if (
+      !event.deltaY ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.target.closest('button, select')
+    )
+      return;
+    if (
+      (event.deltaY > 0 && radar.zoom === 1) ||
+      (event.deltaY < 0 && radar.zoom === 3)
+    )
+      return;
+    event.preventDefault();
+    // Normalize line- and page-based mice to the same scale as pixel-based trackpads.
+    let pixels = event.deltaY;
+    if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) pixels *= 16;
+    if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE)
+      pixels *= $('stage').clientHeight;
+    zoom(radar.zoom * Math.exp(-pixels / 450), event);
+  },
+  { passive: false },
+);
+zoom(1);
+
+function cancelParse() {
+  loadId++;
+  worker?.terminate();
+  worker = null;
+}
+function beginLoad(name, status, steps) {
+  cancelParse();
+  stopPlayback();
+  $('open-title').textContent = 'Opening demo';
+  $('load-name').textContent = name;
+  $('load-progress').hidden = false;
+  $('load-progress').max = steps;
+  $('load-progress').value = 0;
+  $('load-status').textContent = status;
+  $('close-dialog').setAttribute('aria-label', 'Cancel loading');
+  if (!dialog.open) dialog.showModal();
+  return loadId;
+}
+function updateLoad(status, progress) {
+  $('load-progress').value = progress;
+  $('load-status').textContent = status;
+}
+$('home-file').onclick = document.querySelector('.open-demo').onclick = () =>
+  $('file').click();
+$('close-dialog').onclick = () => dialog.close();
+dialog.addEventListener('close', () => {
+  if (!dialog.open) {
+    cancelParse();
+    if ($('viewer').hidden && location.search)
+      history.replaceState(null, '', './');
+  }
+});
+$('file').onchange = (e) => {
+  const file = e.target.files[0];
+  if (file) openFile(file);
+  e.target.value = '';
+};
+function loadingError(err) {
+  $('open-title').textContent = 'Could not open demo';
+  $('load-progress').hidden = true;
+  $('load-status').textContent = err;
+  $('close-dialog').setAttribute('aria-label', 'Close');
+}
+function openFile(file) {
+  const token = beginLoad(file.name, 'Reading the demo file…', 5);
+  if (!/\.dem$/i.test(file.name)) {
+    loadingError('Choose an uncompressed Counter-Strike 2 .dem file.');
+    return;
+  }
+  worker = new Worker(new URL('./worker.js', import.meta.url), {
+    type: 'module',
+  });
+  worker.onmessage = async ({ data }) => {
+    if (token !== loadId || !dialog.open) return;
+    if (data.status) {
+      updateLoad(data.status, data.progress);
+      return;
+    }
+    worker.terminate();
+    worker = null;
+    if (data.error) {
+      loadingError('Could not read this demo. ' + data.error);
+      return;
+    }
+    try {
+      await showMatch(data.metadata, data.frames, file.name, token);
+      if (token === loadId) dialog.close();
+    } catch (error) {
+      if (token === loadId) loadingError(error.message);
+    }
+  };
+  worker.onerror = (e) => {
+    if (token !== loadId) return;
+    worker.terminate();
+    worker = null;
+    loadingError(
+      'Awpy could not finish parsing. ' +
+        (e.message || 'The browser may have run out of memory.'),
+    );
+  };
+  worker.postMessage(file);
+}
+for (const kind of ['dragover', 'drop'])
+  window.addEventListener(kind, (e) => {
+    if (!e.dataTransfer?.types.includes('Files')) return;
+    e.preventDefault();
+    if (kind === 'drop' && e.dataTransfer.files[0])
+      openFile(e.dataTransfer.files[0]);
+  });
+
+function setMatchTab(view) {
+  for (const name of ['demo', 'stats']) {
+    const active = name === view;
+    const tab = $(name + '-tab');
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    $(name + '-panel').hidden = !active;
+  }
+  if (view === 'stats') stopPlayback();
+}
+for (const name of ['demo', 'stats']) {
+  const tab = $(name + '-tab');
+  tab.onclick = () => setMatchTab(name);
+  tab.onkeydown = (event) => {
+    const other = name === 'demo' ? 'stats' : 'demo';
+    const target = {
+      ArrowRight: other,
+      ArrowLeft: other,
+      Home: 'demo',
+      End: 'stats',
+    }[event.key];
+    if (!target) return;
+    event.preventDefault();
+    setMatchTab(target);
+    $(target + '-tab').focus();
+  };
+}
+
+function setView(showViewer) {
+  $('home').hidden = showViewer;
+  $('viewer').hidden = !showViewer;
+  if (!showViewer) stopPlayback();
+  window.scrollTo(0, 0);
+}
+
+function route() {
+  cancelParse();
+  for (const open of document.querySelectorAll('dialog[open]')) open.close();
+  const target = new URL(location.href).searchParams.get('demo');
+  if (
+    target === 'local' &&
+    activeReplay &&
+    history.state?.replay === activeReplay
+  ) {
+    setView(true);
+  } else {
+    if (target) history.replaceState(null, '', './');
+    setView(false);
+  }
+}
+
+document.querySelector('.brand').onclick = (e) => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  if (new URL(location.href).searchParams.has('demo'))
+    history.pushState(null, '', './');
+  route();
+};
+window.addEventListener('popstate', route);
+route();
+document.fonts.ready.then(() => radar.draw());

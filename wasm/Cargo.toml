@@ -1,0 +1,22 @@
+[package]
+name = "awpygg"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+awpy = { git = "https://github.com/pnxenopoulos/awpy", rev = "724da308632906074e7ac8eea082cf0f2f43d012" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen = "=0.2.129"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+panic = "abort"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

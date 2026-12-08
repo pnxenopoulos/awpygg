@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0f1218" />
+    <meta
+      name="description"
+      content="Explore Counter-Strike 2 demos round by round with Awpy. Open a demo to inspect player positions, equipment and recorded ticks in your browser."
+    />
+    <title>awpy.gg - Counter-Strike 2 demo viewer</title>
+    <link rel="icon" href="./assets/awpy.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <symbol id="i-copy" viewBox="0 0 24 24">
+          <rect x="8" y="8" width="12" height="13" rx="2" />
+          <path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1" />
+        </symbol>
+        <symbol id="i-open" viewBox="0 0 24 24">
+          <path d="M3 7V5h6l2 2h9v3M2 19l3-9h17l-3 9z" />
+        </symbol>
+        <symbol id="i-map" viewBox="0 0 24 24">
+          <path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15" />
+        </symbol>
+        <symbol id="i-rounds" viewBox="0 0 24 24">
+          <path d="M9 6h12M9 12h12M9 18h12M3 6h1m-1 6h1m-1 6h1" />
+        </symbol>
+        <symbol id="i-players" viewBox="0 0 24 24">
+          <circle cx="9" cy="8" r="3" />
+          <path
+            d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5"
+          />
+        </symbol>
+        <symbol id="i-target" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="7" />
+          <path d="M12 2v5m0 10v5M2 12h5m10 0h5" />
+        </symbol>
+        <symbol id="i-screen" viewBox="0 0 24 24">
+          <rect x="3" y="4" width="18" height="14" rx="1" />
+          <path d="M8 21h8m-4-3v3" />
+        </symbol>
+        <symbol id="i-play" viewBox="0 0 24 24">
+          <path fill="currentColor" stroke="none" d="M7 3.5 21 12 7 20.5z" />
+        </symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24">
+          <path
+            fill="currentColor"
+            stroke="none"
+            d="M6 4h4v16H6zm8 0h4v16h-4z"
+          />
+        </symbol>
+        <symbol id="i-next" viewBox="0 0 24 24">
+          <path
+            fill="currentColor"
+            stroke="none"
+            d="m5 5 11 7-11 7zM17 5h2v14h-2z"
+          />
+        </symbol>
+        <symbol id="i-prev" viewBox="0 0 24 24">
+          <path
+            fill="currentColor"
+            stroke="none"
+            d="m19 5-11 7 11 7zM5 5h2v14H5z"
+          />
+        </symbol>
+        <symbol id="i-repo" viewBox="0 0 24 24">
+          <circle cx="6" cy="5" r="2" />
+          <circle cx="6" cy="19" r="2" />
+          <circle cx="17" cy="6" r="2" />
+          <path d="M6 7v10m0-2c6 0 11 0 11-7" />
+        </symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M12 6v6l4 2" />
+        </symbol>
+        <symbol id="i-close" viewBox="0 0 24 24">
+          <path d="m6 6 12 12M18 6 6 18" />
+        </symbol>
+      </defs>
+    </svg>
+    <header class="masthead">
+      <div class="nav-inner">
+        <div class="site-identity">
+          <a class="brand" href="./" aria-label="awpy.gg home">
+            <img src="./assets/awpy.svg" alt="" /><span
+              >awpy<span class="gg">.gg</span></span
+            >
+          </a>
+          <a
+            class="site-version"
+            href="./changelog.html"
+            target="_blank"
+            rel="noopener"
+            aria-label="Changelog for awpy.gg version {{version}} (opens in a new tab)"
+            >v{{version}}</a
+          >
+        </div>
+        <div class="nav-actions">
+          <a
+            class="repo-link"
+            href="https://github.com/pnxenopoulos/awpy"
+            target="_blank"
+            rel="noopener"
+            ><svg><use href="#i-repo" /></svg>Powered by Awpy</a
+          >
+          <button class="gold open-demo">
+            <svg><use href="#i-open" /></svg>Open demo
+          </button>
+        </div>
+      </div>
+    </header>
+    <main id="home">
+      <section class="library" aria-labelledby="home-title">
+        <div class="library-head">
+          <h1 id="home-title">Demo viewer</h1>
+          <p>Open a CS2 demo to explore its rounds, players and utility.</p>
+        </div>
+        <button class="home-drop" id="home-file">
+          <svg><use href="#i-open" /></svg>
+          <strong>Choose a demo</strong>
+          <span>or drop a .dem file here</span>
+        </button>
+        <div class="upload-info">
+          <p class="local-note">
+            <svg aria-hidden="true"><use href="#i-screen" /></svg>Demos run
+            entirely in your browser. We never upload or store your demo data.
+          </p>
+          <a
+            class="awpy-credit"
+            href="https://github.com/pnxenopoulos/awpy"
+            target="_blank"
+            rel="noopener"
+            >Powered by Awpy</a
+          >
+        </div>
+      </section>
+    </main>
+    <main id="viewer" hidden>
+      <section class="match" aria-label="Match details">
+        <div class="scenery"></div>
+        <div class="match-details">
+          <div class="eyebrow">
+            <span class="accent-line"></span><span id="match-result"></span>
+          </div>
+          <h1 id="match-title">Round viewer</h1>
+          <div class="match-meta">
+            <span id="map-name">Loading replay…</span><i></i
+            ><span id="tick-rate"></span><i></i><span id="round-total"></span>
+          </div>
+        </div>
+        <div class="file-chip" id="source">
+          <span class="source-dot"></span><span id="file-name"></span>
+        </div>
+      </section>
+      <div class="view-tabs" role="tablist" aria-label="Match view">
+        <button
+          type="button"
+          role="tab"
+          id="demo-tab"
+          aria-controls="demo-panel"
+          aria-selected="true"
+        >
+          Demo
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="stats-tab"
+          aria-controls="stats-panel"
+          aria-selected="false"
+          tabindex="-1"
+        >
+          Stats
+        </button>
+      </div>
+      <div id="demo-panel" role="tabpanel" aria-labelledby="demo-tab">
+        <div class="workspace">
+          <aside class="panel rounds">
+            <div class="panel-head">
+              <h2>
+                <svg><use href="#i-rounds" /></svg>Rounds
+              </h2>
+              <span class="count" id="round-count">–</span>
+            </div>
+            <nav id="round-list" aria-label="Select round"></nav>
+          </aside>
+          <section class="panel map" id="map-panel" aria-label="Tactical map">
+            <div class="panel-head">
+              <h2>
+                <svg><use href="#i-map" /></svg>Tactical map
+              </h2>
+            </div>
+            <div
+              id="stage"
+              tabindex="0"
+              aria-label="Map with player positions. Scroll to zoom. Drag to pan when zoomed in."
+            >
+              <canvas
+                id="canvas"
+                aria-label="Player positions on the tactical map"
+              ></canvas>
+              <div id="planted-bomb" role="img" aria-label="Planted C4" hidden>
+                <span
+                  ><img src="./assets/game/equipment/c4.svg" alt="" />C4</span
+                >
+              </div>
+              <div class="map-id"><span></span><b id="stage-map">RADAR</b></div>
+              <div class="compass" aria-hidden="true">
+                <b>N</b><span>▲</span>
+              </div>
+              <div class="floor">
+                <select id="floor" aria-label="Radar floor" hidden>
+                  <option value="upper">Upper level</option>
+                  <option value="lower">Lower level</option>
+                </select>
+              </div>
+              <div id="map-notice" hidden></div>
+              <div class="zoom">
+                <button id="zoom-out" title="Zoom out" aria-label="Zoom out">
+                  −</button
+                ><button
+                  id="recenter"
+                  title="Reset map view"
+                  aria-label="Reset map view"
+                >
+                  <svg><use href="#i-target" /></svg></button
+                ><button id="zoom-in" title="Zoom in" aria-label="Zoom in">
+                  +
+                </button>
+              </div>
+            </div>
+            <div class="map-legend">
+              <span><i class="ct-dot"></i>Counter-Terrorists</span
+              ><span><i class="t-dot"></i>Terrorists</span
+              ><span class="legend-effect"><i class="fire-key"></i>Fire</span>
+              <span class="legend-effect"><i class="smoke-key"></i>Smoke</span>
+              <span class="legend-effect"><i class="shot-key"></i>Firing</span>
+              <span class="scale" id="zoom-value">1.0×</span>
+            </div>
+          </section>
+          <aside class="panel roster">
+            <div class="panel-head">
+              <h2>
+                <svg><use href="#i-players" /></svg
+                ><span id="roster-heading">Players</span>
+              </h2>
+              <span class="count" id="player-count">–</span>
+            </div>
+            <div id="roster-list"></div>
+            <section id="player-summary" aria-labelledby="summary-name" hidden>
+              <button id="back-players">← All players</button>
+              <h3 id="summary-name"></h3>
+              <div id="summary-steam" hidden>
+                <button
+                  type="button"
+                  class="copy-value"
+                  id="steam-id"
+                  aria-label="Copy Steam ID"
+                  title="Copy Steam ID"
+                >
+                  <span>Steam ID</span><code></code
+                  ><svg aria-hidden="true"><use href="#i-copy" /></svg>
+                </button>
+                <span id="steam-status" role="status"></span>
+              </div>
+              <p id="summary-unavailable" hidden>
+                Statistics unavailable for this player.
+              </p>
+              <dl id="summary-values"></dl>
+            </section>
+          </aside>
+        </div>
+        <section class="panel timeline" aria-label="Round playback">
+          <div class="transport-heading">
+            <div class="timeline-name">
+              <span class="eyebrow">Round timeline</span>
+              <h2 id="timeline-round">Round –</h2>
+            </div>
+            <div id="phase"></div>
+            <div
+              class="win-readout"
+              title="CatBoost round-win · sampled each second and at kills and plants"
+            >
+              <span>Win probability</span>
+              <strong id="win-ct"></strong><strong id="win-t"></strong
+              ><span id="win-note"></span>
+            </div>
+            <div class="time">
+              <svg><use href="#i-clock" /></svg
+              ><strong id="elapsed">0:00</strong><span>/</span
+              ><span id="duration">0:00</span>
+            </div>
+          </div>
+          <div id="win-plot" hidden>
+            <svg
+              viewBox="0 0 1000 100"
+              preserveAspectRatio="none"
+              role="img"
+              aria-label="Round win probability over time. Blue is CT and gold is T. The dashed line marks 50 percent."
+            >
+              <path id="win-t-area" />
+              <path id="win-ct-area" />
+              <path class="midpoint" d="M0 50H1000" />
+              <path id="win-line" />
+              <line id="win-marker" y1="0" y2="100" />
+            </svg>
+          </div>
+          <div class="scrub">
+            <div
+              class="timeline-bands"
+              id="phase-bands"
+              aria-hidden="true"
+            ></div>
+            <div class="ruler"></div>
+            <div id="events" aria-label="Round events"></div>
+            <input
+              type="range"
+              id="seek"
+              min="0"
+              max="1"
+              value="0"
+              aria-label="Round tick"
+            />
+          </div>
+          <div class="transport-foot">
+            <div class="controls">
+              <button
+                class="icon"
+                id="previous"
+                aria-label="Previous recorded tick"
+                title="Previous recorded tick (←)"
+              >
+                <svg><use href="#i-prev" /></svg>
+              </button>
+              <button
+                class="gold play"
+                id="play"
+                aria-label="Play"
+                title="Play or pause (Space)"
+              >
+                <svg><use href="#i-play" /></svg>
+              </button>
+              <button
+                class="icon"
+                id="next"
+                aria-label="Next recorded tick"
+                title="Next recorded tick (→)"
+              >
+                <svg><use href="#i-next" /></svg>
+              </button>
+              <select id="speed" aria-label="Playback speed">
+                <option value=".25">0.25×</option>
+                <option value=".5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="2">2×</option>
+                <option value="4">4×</option>
+              </select>
+            </div>
+            <div class="event-legend" aria-label="Timeline key">
+              <span
+                ><i
+                  class="game-symbol kill ct"
+                  style="--glyph: url('./assets/game/outcomes/kill.svg')"
+                ></i
+                >CT kill</span
+              >
+              <span
+                ><i
+                  class="game-symbol kill t"
+                  style="--glyph: url('./assets/game/outcomes/kill.svg')"
+                ></i
+                >T kill</span
+              >
+              <span
+                ><i
+                  class="game-symbol flashbang"
+                  style="--glyph: url('./assets/game/equipment/flashbang.svg')"
+                ></i
+                >Flash</span
+              >
+              <span
+                ><i
+                  class="game-symbol he"
+                  style="--glyph: url('./assets/game/equipment/hegrenade.svg')"
+                ></i
+                >HE</span
+              >
+              <span
+                ><i
+                  class="game-symbol fire"
+                  style="--glyph: url('./assets/game/equipment/inferno.svg')"
+                ></i
+                >Fire</span
+              >
+              <span
+                ><i
+                  class="game-symbol smoke"
+                  style="
+                    --glyph: url('./assets/game/equipment/smokegrenade.svg');
+                  "
+                ></i
+                >Smoke</span
+              >
+              <span><i class="swatch freeze"></i>Freeze time</span>
+              <span><i class="swatch planted"></i>Bomb planted</span>
+            </div>
+            <span class="tick-readout">TICK <b id="tick">–</b></span>
+          </div>
+        </section>
+      </div>
+      <section
+        id="stats-panel"
+        class="panel"
+        role="tabpanel"
+        aria-labelledby="stats-tab"
+        hidden
+      >
+        <div class="stats-bar">
+          <h2>Player statistics</h2>
+          <fieldset id="stats-filter" aria-label="Playing side">
+            <label
+              ><input
+                type="radio"
+                name="stats-side"
+                value="match"
+                checked
+              /><span>Match totals</span></label
+            >
+            <label
+              ><input type="radio" name="stats-side" value="ct" /><span
+                >CT</span
+              ></label
+            >
+            <label
+              ><input type="radio" name="stats-side" value="t" /><span
+                >T</span
+              ></label
+            >
+          </fieldset>
+        </div>
+        <div
+          class="stats-scroll"
+          tabindex="0"
+          role="region"
+          aria-label="Team statistics table"
+        >
+          <table
+            id="stats-table"
+            aria-label="Player statistics by team"
+          ></table>
+        </div>
+      </section>
+    </main>
+    <input type="file" id="file" accept=".dem" hidden />
+    <dialog id="open-dialog" aria-labelledby="open-title">
+      <div class="dialog-head">
+        <h2 id="open-title">Opening demo</h2>
+        <button class="icon" id="close-dialog" aria-label="Cancel loading">
+          <svg><use href="#i-close" /></svg>
+        </button>
+      </div>
+      <p id="load-name"></p>
+      <progress
+        id="load-progress"
+        max="5"
+        value="0"
+        aria-label="Demo loading progress"
+      ></progress>
+      <p id="load-status" role="status"></p>
+    </dialog>
+    <noscript>Enable JavaScript to open the round viewer.</noscript>
+  </body>
+</html>

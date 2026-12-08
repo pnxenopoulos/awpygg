@@ -1,0 +1,237 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { gunzipSync } from 'node:zlib';
+import { Frames, roundWindows } from '../site/replay.js';
+import { matchPlayerStats } from '../site/player-stats.js';
+import { matchScoreboard, roundPhases } from '../site/scoreboard.js';
+import { RoundEffects } from '../site/effects.js';
+import { roundProbabilities } from '../site/win-probability.js';
+import { Demo, initSync } from '../site/pkg/awpygg.js';
+
+const dir = new URL('../', import.meta.url);
+const get = (path) => readFile(new URL(path, dir));
+initSync({ module: await get('site/pkg/awpygg_bg.wasm') });
+assert.throws(() => new Demo(new Uint8Array(16)));
+
+const meta = JSON.parse(await get('scripts/fixtures/mirage/index.json'));
+const data = gunzipSync(await get('scripts/fixtures/mirage/frames.bin.gz'));
+const frames = new Frames(
+  data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength),
+);
+const rounds = roundWindows(meta, frames);
+assert.equal(meta.map, 'de_mirage');
+assert.equal(rounds.length, 18);
+assert.ok(
+  rounds.every(
+    (r) =>
+      r.lo <= r.hi &&
+      frames.ticks[r.lo] >= r.start &&
+      frames.ticks[r.hi] <= r.end_tick,
+  ),
+);
+assert.ok(
+  frames.ticks.every((tick, i) => i === 0 || tick > frames.ticks[i - 1]),
+);
+
+const score = matchScoreboard(meta, rounds, frames);
+assert.deepEqual(score.names, ['B8 Esports', 'Team Vitality']);
+assert.deepEqual(score.final, [5, 13]);
+assert.equal(score.complete, true);
+assert.equal(score.winner, 1);
+assert.deepEqual(score.rows[11].score, [2, 10]);
+assert.deepEqual(score.rows[12].halftime, [2, 10]);
+assert.deepEqual(score.rows[12].score, [3, 10]);
+// Match Awpy's freeze-end equipment totals, in T/CT order across halftime.
+assert.deepEqual(score.rows[1].buys, [
+  { label: 'Eco', value: 2700 },
+  { label: 'Full buy', value: 20350 },
+]);
+assert.deepEqual(
+  score.rows[12].buys.map((buy) => buy.label),
+  ['Pistol', 'Pistol'],
+);
+assert.deepEqual(
+  score.rows.map((r) => r.half),
+  [...Array(12).fill(1), ...Array(6).fill(2)],
+);
+// A recording may stop while either side is ahead.
+const partial = matchScoreboard(
+  { ...meta, scoreboard: { ...meta.scoreboard, match_end: null } },
+  rounds.slice(0, 12),
+  frames,
+);
+assert.equal(partial.complete, false);
+assert.equal(partial.winner, null);
+const plantedRound = rounds[11];
+assert.deepEqual(roundPhases(plantedRound), [
+  {
+    kind: 'freeze',
+    start: plantedRound.start,
+    end: plantedRound.freeze_end_tick,
+  },
+  { kind: 'planted', start: 94753, end: 96140 },
+]);
+// The game increments its OT counter on the last tick of regulation. The
+// next round may start without switching sides. Read the phase during play.
+const regulationEnd = rounds[11];
+const otStart = rounds[12];
+const samples = structuredClone(meta.scoreboard.samples);
+samples[regulationEnd.end_tick].overtime = 1;
+samples[otStart.freeze_end_tick].overtime = 1;
+samples[otStart.freeze_end_tick].phase = 2;
+const overtime = matchScoreboard(
+  { ...meta, scoreboard: { samples } },
+  [regulationEnd, otStart],
+  frames,
+);
+assert.deepEqual(
+  overtime.rows.map((r) => [r.ot, r.half]),
+  [
+    [0, 1],
+    [1, 1],
+  ],
+);
+
+// This snapshot catches wire layout changes between the Rust writer and JS reader.
+const index = frames.lowerBound(18897);
+assert.equal(frames.ticks[index], 18897);
+const player = frames.read(index).find((p) => p.name === 'ZywOo');
+assert.deepEqual(
+  [player.side, player.hp, player.x, player.y, player.weapon],
+  [3, 100, -1178.765869140625, -884.854248046875, 'awp'],
+);
+// Native CatBoost predict_proba on the model project's prepare_round_timeline,
+// with the same Awpy revision as the browser. Includes a plant and live defuse.
+const model = JSON.parse(
+  await get('site/assets/models/catboost-round-win-v1.json'),
+);
+const predictions = rounds.flatMap((r) =>
+  roundProbabilities(model, meta.map, frames, r, meta.rate),
+);
+assert.equal(predictions.length, 1566);
+for (const [tick, ct] of [
+  [1274, 0.43787752138112324],
+  [13141, 0.9617526819516004],
+  [94753, 0.3897588639350295],
+  [95832, 0.8928300363517953],
+  [96140, 0.8069826798066934],
+  [145882, 0.002633045057703276],
+]) {
+  assert.ok(Math.abs(predictions.find((p) => p.tick === tick).ct - ct) < 1e-12);
+}
+assert.deepEqual(
+  roundProbabilities(
+    model,
+    meta.map,
+    frames,
+    { ...rounds[0], freeze_end_tick: null },
+    meta.rate,
+  ),
+  [],
+);
+assert.equal(frames.ticks[index + 1], 18898);
+const table = matchPlayerStats(meta, rounds, frames, score, model);
+const stats = table.players.get(player.id);
+assert.deepEqual(
+  [stats.kills, stats.deaths, stats.assists, stats.rounds],
+  [19, 9, 7, 18],
+);
+assert.equal(stats.adr.toFixed(1), '90.7');
+assert.equal(stats.kast.toFixed(1), '77.8');
+// Keep team membership stable at halftime and weight rates by recorded
+// rounds on each side. The final-tick death also contributes to KAST.
+assert.deepEqual(
+  table.teams.map((team) => team.length),
+  [5, 5],
+);
+const zywoo = table.teams[1].find((row) => row.id === player.id);
+// Awpy's native WPA calculation using CatBoost predictions on the same ticks.
+for (const [scope, expected] of Object.entries({
+  match: 110.3824365070248,
+  ct: 130.3885689924196,
+  t: -20.006132485394815,
+})) {
+  assert.ok(Math.abs(zywoo[scope].wpa - expected) < 1e-9);
+}
+assert.ok(
+  Math.abs([...table.players.values()].reduce((sum, p) => sum + p.wpa, 0)) <
+    1e-9,
+);
+assert.equal(
+  matchPlayerStats(meta, rounds, frames, score).players.get(player.id).wpa,
+  null,
+);
+assert.deepEqual(
+  [zywoo.ct.rounds, zywoo.ct.kills, zywoo.ct.trades, zywoo.ct.multi],
+  [12, 15, 1, 4],
+);
+assert.deepEqual(
+  [zywoo.t.rounds, zywoo.t.kills, zywoo.t.trades, zywoo.t.multi],
+  [6, 4, 3, 1],
+);
+assert.deepEqual(
+  [zywoo.ct.adr.toFixed(1), zywoo.t.adr.toFixed(1), zywoo.t.kast.toFixed(1)],
+  ['102.1', '67.8', '66.7'],
+);
+assert.deepEqual(
+  [
+    stats.first_kills,
+    stats.first_deaths,
+    stats.flash_assists,
+    stats.k2,
+    stats.k3,
+  ],
+  [5, 1, 3, 2, 3],
+);
+assert.equal(
+  table.teams[0].find((row) => row.name === 'esenthial').match.deaths,
+  15,
+);
+const plantEffects = new RoundEffects(meta.effects, plantedRound, meta.rate);
+assert.equal(plantEffects.at(94752).bomb, undefined);
+assert.deepEqual(plantEffects.at(94753).bomb.position, [-1998, 431, -160]);
+assert.equal(plantEffects.at(96140).bomb, undefined);
+assert.equal(plantEffects.at(96139).bomb.site, 'B');
+// Regression checks on a real exchange in round 3. Seeking must reconstruct
+// the same utility and firing state in either direction.
+const roster = frames.read(frames.lowerBound(18898));
+const loadout = (name) => roster.find((p) => p.name === name);
+assert.equal(loadout('apEX').helmet, false);
+assert.deepEqual(
+  [loadout('ropz').helmet, loadout('ropz').armor, loadout('ropz').grenades],
+  [true, 93, [1, 1, 1, 0, 1, 0]],
+);
+assert.equal(loadout('s1zzi').grenades[1], 2);
+
+const effects = new RoundEffects(meta.effects, rounds[2], meta.rate);
+const inFlight = effects.at(18898);
+assert.equal(inFlight.areas.filter((a) => a.kind === 'smoke').length, 2);
+assert.ok(inFlight.areas.find((a) => a.kind === 'fire').cells.length > 1);
+assert.ok(inFlight.flights.find((f) => f.kind === 'he').trail.length > 1);
+const detonation = effects.at(18963);
+assert.ok(detonation.bursts.some((b) => b.kind === 'he' && b.progress === 0));
+assert.ok(!detonation.flights.some((f) => f.kind === 'he'));
+assert.deepEqual(effects.at(18898), inFlight);
+
+const smoke = effects.areas.find(
+  (a) => a.kind === 'smoke' && a.start === 17782,
+);
+const cloudAt = (t) =>
+  effects.at(t).areas.some((a) => a.center === smoke.center);
+assert.deepEqual(
+  [
+    cloudAt(smoke.start - 1),
+    cloudAt(smoke.start),
+    cloudAt(smoke.end),
+    cloudAt(smoke.end + 1),
+  ],
+  [false, true, true, false],
+);
+
+const shooter = '76561197973140692';
+assert.ok(!effects.at(19522).firing.has(shooter));
+assert.ok(effects.at(19523).firing.has(shooter));
+assert.ok(!effects.at(19522).firing.has(shooter));
+console.log(
+  'Verified WASM initialization, recorded scores, round phases, tick decoding, equipment and utility playback.',
+);
