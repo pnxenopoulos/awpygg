@@ -6,6 +6,7 @@ build:
 	wasm-pack build wasm --release --target web --out-dir ../site/pkg -- --locked
 	$(JS) scripts/check-replay.mjs
 	$(JS) scripts/build-site.mjs
+	python3 scripts/build-spatial.py
 
 serve: build
 	python3 -m http.server $(PORT) --bind 127.0.0.1 --directory dist

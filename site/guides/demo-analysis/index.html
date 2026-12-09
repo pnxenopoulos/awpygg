@@ -54,9 +54,9 @@
             the start of play, check each side’s buy beside its alive count.
           </li>
           <li>
-            Open <strong>Encounters</strong> for that round. Each row shows the
-            time on the playback slider, the first contact tick, and the players
-            on each side. Choose a row to pause the map at that contact.
+            Open <strong>Encounters</strong>. Each row shows the time from round
+            start, the first contact tick, and the players on each side.
+            Select a row to pause the map at the first contact.
           </li>
           <li>
             Step back a few ticks with the left arrow, then press Space to play.
@@ -65,11 +65,20 @@
           </li>
         </ol>
         <p>
-          An encounter starts with recorded damage or a kill between opponents.
-          Opponents stay linked for up to one second after contact. A change in
-          participants splits the fight, so a duel that becomes a two-on-one can
-          appear as two entries. Simultaneous fights elsewhere on the map have
-          their own entries.
+          An encounter starts when one opponent damages or kills another.
+          The contact gap is 1.5 seconds. Players can join or leave an encounter.
+          If a kill ends contact, the killer's next contact within this gap can continue the encounter.
+          Separate encounters can occur at the same time.
+        </p>
+        <p>
+          A trade occurs when a player kills the opponent who killed a teammate within the previous 5.25 seconds.
+          Both kills belong to one encounter. For this pair, the row shows two kills and one trade.
+          If an encounter has no kills, the row shows why it ended.
+        </p>
+        <p>
+          A duel can continue across a gap longer than 1.5 seconds if both opponents keep firing.
+          From one hit to the next, each player's longest pause must be 1.5 seconds or less.
+          Neither player can make contact with a different opponent between those hits.
         </p>
         <h2>Read the round timeline</h2>
         <p>

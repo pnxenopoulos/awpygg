@@ -65,20 +65,27 @@
         </p>
         <h2>WPA measures changes in round win probability</h2>
         <p>
-          Win Probability Added uses Awpy’s CatBoost round-win model. At each
-          enemy hit or kill, Awpy compares the side’s win probability on that
-          tick with the previous tick. If the attacking side gained probability,
-          its distinct attacker–victim pairs split the gain equally. Each
-          attacker receives their share and the corresponding victim loses the
-          same amount.
+          The Standard table and player summary show total Win Probability Added
+          (WPA). Choose <strong>Win Prob.</strong> to see how much came from
+          kills, damage, flash assists, bomb plants, and trades. Match totals,
+          CT, and T work in both views. Each component is signed, and Awpy adds
+          them before rounding.
         </p>
         <p>
-          For example, suppose CT win probability rises from 40% to 55% on a
-          tick with one CT attacker hitting one opponent. The attacker gets
-          +0.15 WPA and the victim gets −0.15. The table adds those values
-          across the selected rounds, so a match total can exceed +1.00. The
-          timeline graph also reflects changes such as a bomb plant that carry
-          no individual attack credit.
+          The viewer compares CatBoost’s round-win estimate on an event tick
+          with the previous tick. For example, if one nonlethal CT hit moves the
+          estimate from 40% to 55%, the attacker earns +0.15 damage WPA and the
+          victim takes −0.15. A lethal hit goes into kills or trades. A kill’s
+          flash assisters share 25% of its gain. On a trade, the traded teammate
+          recovers half the smaller of their original loss and the remaining
+          gain.
+        </p>
+        <p>
+          A completed plant credits the planter. When teammates helped clear or
+          cover a nearby defender, they share half of the plant credit, weighted
+          by the defender’s walking distance to the bomb. A plant on the same
+          tick as combat assigns the change to the teams. Team-only credit stays
+          outside the player table.
         </p>
         <h2>Openings, flash assists, and multikills</h2>
         <p>

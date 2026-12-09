@@ -159,6 +159,7 @@ export function roundWindows(metadata, frames) {
       start,
       lo,
       hi,
+      shots: metadata.effects?.shots ?? {},
       attacks: attacks?.filter(
         ({ tick }) =>
           r.freeze_end_tick != null &&

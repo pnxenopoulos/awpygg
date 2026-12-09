@@ -1,4 +1,5 @@
 mod effects;
+mod plant_credit;
 mod player_stats;
 mod scoreboard;
 
@@ -52,7 +53,20 @@ impl Demo {
         })
     }
 
+    pub fn map_name(&self) -> Result<String, String> {
+        Ok(self
+            .parser
+            .file_header()
+            .map_err(|e| e.to_string())?
+            .map_name
+            .unwrap_or_default())
+    }
+
     pub fn index(&mut self) -> Result<String, String> {
+        self.index_with_map(&[], &[])
+    }
+
+    pub fn index_with_map(&mut self, nav: &[u8], mesh: &[u8]) -> Result<String, String> {
         let header = self.parser.file_header().map_err(|e| e.to_string())?;
         let interval = self
             .parser
@@ -80,19 +94,28 @@ impl Demo {
             .max(0);
         self.last = rounds.last().unwrap().end_tick;
         let mut events = Vec::new();
-        for kill in &inputs.event_datasets().kills {
+        let data = inputs.event_datasets();
+        let support = plant_credit::support(&self.parser, data, rounds, nav, mesh)?;
+        let assists =
+            awpy::stats::kill_assists(&data.kills, &data.blinds, rounds, self.parser.tickrate());
+        for (kill, helpers) in data.kills.iter().zip(assists) {
             events.push(serde_json::json!({
                 "tick": kill.tick, "kind": "kill",
                 "actor": kill.attacker_name, "target": kill.victim_name,
                 "actor_id": kill.attacker_steamid.map(|id| id.to_string()),
                 "target_id": kill.victim_steamid.map(|id| id.to_string()),
+                "traded_death_tick": kill.traded_death_tick,
+                "traded_id": kill.traded_steamid.map(|id| id.to_string()),
+                "flashers": helpers.into_iter().filter(|(id,(_,flash))| *id!=0 && *flash).map(|(id,_)| id.to_string()).collect::<Vec<_>>(),
                 "side": kill.attacker_side, "target_side": kill.victim_side,
             }));
         }
         for bomb in &inputs.event_datasets().bomb {
             if matches!(bomb.event.as_str(), "finish_plant" | "defuse") {
                 events.push(
-                    serde_json::json!({"tick":bomb.tick, "kind":bomb.event, "actor":bomb.name, "site":bomb.bombsite, "x":bomb.x, "y":bomb.y, "z":bomb.z}),
+                    serde_json::json!({"tick":bomb.tick, "kind":bomb.event, "actor":bomb.name, "actor_id":bomb.steamid.filter(|id| *id!=0).map(|id|id.to_string()),
+                        "mixed_combat":data.kills.iter().any(|e|e.tick==bomb.tick) || data.damages.iter().any(|e|e.tick==bomb.tick),
+                        "support":support.get(&bomb.tick), "site":bomb.bombsite, "x":bomb.x, "y":bomb.y, "z":bomb.z}),
                 );
             }
         }
@@ -130,7 +153,7 @@ impl Demo {
         )
         .map_err(|e| e.to_string())?;
         serde_json::to_string(&ReplayIndex {
-            version: 9,
+            version: 10,
             map: header.map_name,
             rate: interval.recip(),
             rounds,

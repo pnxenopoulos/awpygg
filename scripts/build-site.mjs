@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const read = (file) => readFile(join(root, file), 'utf8');
 const { version } = JSON.parse(await read('package.json'));
+const displayVersion = (value) => value.replace(/\.0$/, '');
 const releases = [];
 for (const raw of (await read('CHANGELOG.md')).split(/\r?\n/)) {
   const line = raw.trim();
@@ -29,7 +30,7 @@ const notes = releases
   .map((r) =>
     [
       '<section id="v' + r.version + '">',
-      '<h2>v' + r.version + '</h2>',
+      '<h2>v' + displayVersion(r.version) + '</h2>',
       '<time datetime="' + r.date + '">' + r.date + '</time>',
       '<ul>',
       ...r.changes.map((change) => '<li>' + escape(change) + '</li>'),
@@ -49,10 +50,10 @@ await rm(dist, { recursive: true, force: true });
 await cp(join(root, 'site'), dist, { recursive: true });
 await writeFile(
   join(dist, 'index.html'),
-  index.replaceAll('{{version}}', version),
+  index.replaceAll('{{version}}', displayVersion(version)),
 );
 await writeFile(
   join(dist, 'changelog.html'),
   changelog.replace('{{releases}}', () => notes),
 );
-console.log('Built awpy.gg v' + version + ' in dist/');
+console.log('Built awpy.gg v' + displayVersion(version) + ' in dist/');

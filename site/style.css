@@ -1991,7 +1991,17 @@ dialog::backdrop {
 .stats-bar h2 {
   font: 600 1.35rem var(--display);
 }
-#stats-filter {
+.stats-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.stats-note {
+  margin: 8px 14px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.stats-selector {
   display: flex;
   margin: 0;
   padding: 2px;
@@ -2000,15 +2010,15 @@ dialog::backdrop {
   background: #11151c;
   border-radius: 4px;
 }
-#stats-filter label {
+.stats-selector label {
   position: relative;
   cursor: pointer;
 }
-#stats-filter input {
+.stats-selector input {
   position: absolute;
   opacity: 0;
 }
-#stats-filter span {
+.stats-selector span {
   display: block;
   padding: 4px 10px;
   border-radius: 2px;
@@ -2016,11 +2026,11 @@ dialog::backdrop {
   font-size: 0.87rem;
   font-weight: 600;
 }
-#stats-filter input:checked + span {
+.stats-selector input:checked + span {
   background: #413522;
   color: #ffcd76;
 }
-#stats-filter input:focus-visible + span {
+.stats-selector input:focus-visible + span {
   outline: 2px solid var(--gold);
   outline-offset: -2px;
 }

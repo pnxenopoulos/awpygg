@@ -131,16 +131,46 @@ export function roundProbabilities(model, map, frames, round, rate) {
   return samples;
 }
 
-// Awpy WPA compares exact consecutive snapshots, independently of graph sampling.
+// Awpy-Python 3.5's attributed WPA, expressed in round-win units. Team-only
+// shares have no player owner. The five signed categories include victim losses.
+export const wpaComponents = [
+  'kill_wpa',
+  'damage_wpa',
+  'flash_wpa',
+  'plant_wpa',
+  'trade_wpa',
+];
+
 export function roundWpa(model, map, frames, round, rate) {
   const score = roundScorer(model, map, frames, round, rate);
   if (!score || !round.attacks) return null;
-  const totals = new Map();
-  const attacks = round.attacks.filter(
-    ({ tick }) => tick > round.freeze_end_tick,
+  const { freeze_end_tick: start } = round;
+  const attacks = new Map(
+    round.attacks
+      .filter(({ tick }) => tick > start)
+      .map(({ tick, pairs }) => [tick, pairs]),
   );
+  const plant = round.events.find(
+    (e) => e.kind === 'finish_plant' && e.tick > start,
+  );
+  const kills = new Map(
+    round.events
+      .filter((e) => e.kind === 'kill')
+      .map((e) => [[e.tick, e.actor_id, e.target_id].join('/'), e]),
+  );
+  const ticks = new Set(attacks.keys());
+  if (plant) ticks.add(plant.tick);
+  const totals = new Map(),
+    losses = new Map();
   let scoredTicks = 0;
-  for (const { tick, pairs } of attacks) {
+  function add(id, side, category, amount) {
+    if (!totals.has(id)) totals.set(id, new Map());
+    const scopes = totals.get(id);
+    if (!scopes.has(side)) scopes.set(side, {});
+    const row = scopes.get(side);
+    row[category] = (row[category] ?? 0) + amount;
+  }
+  for (const tick of [...ticks].sort((a, b) => a - b)) {
     const index = frames.lowerBound(tick);
     if (frames.ticks[index] !== tick || frames.ticks[index - 1] !== tick - 1)
       continue;
@@ -149,15 +179,52 @@ export function roundWpa(model, map, frames, round, rate) {
     if (before == null || after == null) continue;
     scoredTicks++;
     const swing = after - before;
-    if (swing === 0) continue;
-    const gainingSide = swing > 0 ? 3 : 2;
-    const credited = pairs.filter((pair) => pair.side === gainingSide);
-    if (!credited.length) continue;
-    const share = Math.abs(swing) / credited.length;
-    for (const { attacker, victim } of credited) {
-      totals.set(attacker, (totals.get(attacker) ?? 0) + share);
-      totals.set(victim, (totals.get(victim) ?? 0) - share);
+    if (tick === plant?.tick) {
+      // A plant mixed with any combat assigns both sides' changes to teams.
+      if (!plant.actor_id || plant.mixed_combat) continue;
+      const helpers = Object.entries(plant.support ?? {});
+      const pool = helpers.length ? -swing / 2 : 0;
+      add(plant.actor_id, 2, 'plant_wpa', -swing - pool);
+      const totalWeight = helpers.reduce((sum, [, w]) => sum + w, 0);
+      for (const [id, weight] of helpers)
+        add(id, 2, 'plant_wpa', (pool * weight) / totalWeight);
+      continue;
+    }
+    const pairs = attacks.get(tick);
+    const gaining = swing > 0 ? 3 : 2;
+    const n = pairs.filter((p) => p.side === gaining).length;
+    for (const { side, attacker, victim } of pairs) {
+      const key = [tick, attacker, victim].join('/');
+      const kill = kills.get(key);
+      const traded =
+        kill?.traded_death_tick != null &&
+        kill.traded_death_tick >= start &&
+        kill.traded_death_tick < tick;
+      const category = traded ? 'trade_wpa' : kill ? 'kill_wpa' : 'damage_wpa';
+      const share = side === gaining ? Math.abs(swing) / n : 0;
+      let remainder = share;
+      add(victim, side === 2 ? 3 : 2, category, -share);
+      if (kill) {
+        losses.set(key, share);
+        if (kill.flashers?.length) {
+          const pool = share * 0.25;
+          for (const id of kill.flashers)
+            add(id, side, 'flash_wpa', pool / kill.flashers.length);
+          remainder -= pool;
+        }
+        if (traded) {
+          const loss = losses.get(
+            [kill.traded_death_tick, victim, kill.traded_id].join('/'),
+          );
+          if (loss != null) {
+            const recovery = Math.min(remainder, loss) / 2;
+            add(kill.traded_id, side, 'trade_wpa', recovery);
+            remainder -= recovery;
+          }
+        }
+      }
+      add(attacker, side, category, remainder);
     }
   }
-  return scoredTicks || !attacks.length ? totals : null;
+  return scoredTicks || !ticks.size ? totals : null;
 }

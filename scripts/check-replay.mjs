@@ -7,7 +7,11 @@ import { Frames, roundWindows } from '../site/replay.js';
 import { matchPlayerStats } from '../site/player-stats.js';
 import { matchScoreboard, roundPhases } from '../site/scoreboard.js';
 import { RoundEffects } from '../site/effects.js';
-import { roundProbabilities } from '../site/win-probability.js';
+import {
+  roundProbabilities,
+  roundWpa,
+  wpaComponents,
+} from '../site/win-probability.js';
 import { Demo, initSync } from '../site/pkg/awpygg.js';
 
 const dir = new URL('../', import.meta.url);
@@ -30,25 +34,35 @@ assert.equal(meta.map, 'de_mirage');
 const encounters = rounds.map((r) => roundEncounters(r, meta.rate));
 assert.deepEqual(
   encounters.map((rows) => rows.length),
-  [9, 10, 7, 6, 9, 12, 8, 11, 12, 13, 16, 12, 14, 8, 10, 11, 16, 6],
+  [3, 3, 7, 5, 6, 7, 7, 5, 10, 7, 12, 8, 7, 3, 7, 7, 7, 5],
 );
 assert.deepEqual(encounters[0].slice(0, 2), [
   {
     start: 2624,
-    end: 2624,
-    members: ['76561198113666193', '76561198304115519'],
-    kills: 0,
-    reason: 'membership_change',
+    end: 2968,
+    members: [
+      '76561197978835160',
+      '76561197989744167',
+      '76561198113666193',
+      '76561198304115519',
+      '76561198305036904',
+      '76561198382173659',
+      '76561199149812353',
+    ],
+    kills: 4,
+    trades: 2,
+    reason: 'death',
   },
   {
-    start: 2628,
-    end: 2639,
-    members: ['76561197978835160', '76561198113666193', '76561198304115519'],
+    start: 2844,
+    end: 2844,
+    members: ['76561197978835160', '76561199001538362'],
     kills: 1,
+    trades: 0,
     reason: 'death',
   },
 ]);
-const quiet = { freeze_end_tick: 1, end_tick: 130, attacks: [], events: [] };
+const quiet = { freeze_end_tick: 1, end_tick: 200, attacks: [], events: [] };
 assert.deepEqual(roundEncounters(quiet, 64), []);
 const pair = (attacker, victim) => ({ attacker, victim });
 const simultaneous = roundEncounters(
@@ -56,8 +70,8 @@ const simultaneous = roundEncounters(
     ...quiet,
     attacks: [
       { tick: 1, pairs: [pair('1', '2'), pair('3', '4')] },
-      { tick: 65, pairs: [pair('1', '2')] },
-      { tick: 66, pairs: [pair('3', '4')] },
+      { tick: 97, pairs: [pair('1', '2')] },
+      { tick: 98, pairs: [pair('3', '4')] },
     ],
   },
   64,
@@ -65,9 +79,9 @@ const simultaneous = roundEncounters(
 assert.deepEqual(
   simultaneous.map(({ start, end, reason }) => [start, end, reason]),
   [
-    [1, 65, 'inactivity'],
+    [1, 97, 'inactivity'],
     [1, 1, 'inactivity'],
-    [66, 66, 'round_end'],
+    [98, 98, 'inactivity'],
   ],
 );
 
@@ -215,18 +229,41 @@ assert.deepEqual(
   [5, 5],
 );
 const zywoo = table.teams[1].find((row) => row.id === player.id);
-// Awpy's native WPA calculation using CatBoost predictions on the same ticks.
-for (const [scope, expected] of Object.entries({
-  match: 110.3824365070248,
-  ct: 130.3885689924196,
-  t: -20.006132485394815,
-})) {
-  assert.ok(Math.abs(zywoo[scope].wpa - expected / 100) < 1e-9);
+// Awpy-Python 3.5 attributed WPA with the site's CatBoost predictions.
+const expectedWpa = JSON.parse(await get('scripts/fixtures/mirage/wpa.json'));
+for (const row of table.teams.flat()) {
+  for (const scope of ['match', 'ct', 't']) {
+    for (const key of ['wpa', ...wpaComponents]) {
+      assert.ok(
+        Math.abs(row[scope][key] - (expectedWpa[row.id][scope][key] ?? 0)) <
+          1e-9,
+        row.name + ' ' + scope + ' ' + key,
+      );
+    }
+  }
 }
-assert.ok(
-  Math.abs([...table.players.values()].reduce((sum, p) => sum + p.wpa, 0)) <
-    1e-9,
-);
+// Isolate a scored plant to exercise the shared, mixed, and unknown-planter cases.
+const plant = plantedRound.events.find((e) => e.kind === 'finish_plant');
+const plantOnly = (changes) =>
+  roundWpa(
+    model,
+    meta.map,
+    frames,
+    {
+      ...plantedRound,
+      attacks: [],
+      events: [{ ...plant, ...changes }],
+    },
+    meta.rate,
+  );
+const full = plantOnly({ support: {} }).get(plant.actor_id).get(2).plant_wpa;
+const shared = plantOnly({ support: { helperA: 1, helperB: 3 } });
+assert.notEqual(full, 0);
+assert.equal(shared.get(plant.actor_id).get(2).plant_wpa, full / 2);
+assert.equal(shared.get('helperA').get(2).plant_wpa, full / 8);
+assert.equal(shared.get('helperB').get(2).plant_wpa, (full * 3) / 8);
+assert.equal(plantOnly({ mixed_combat: true }).size, 0);
+assert.equal(plantOnly({ actor_id: null }).size, 0);
 assert.equal(
   matchPlayerStats(meta, rounds, frames, score).players.get(player.id).wpa,
   null,

@@ -2,8 +2,11 @@
 
 ## 0.3.0 — 2026-12-08
 
-- Browse combat encounters by round and jump to their first recorded contact on the tactical map.
-- The homepage now links to guides for CS2 demo analysis and player statistics, including trades, KAST, ADR and WPA.
+- The encounter list uses Awpy 3.5’s trade links and return-fire rules. It shows the players, kills, and trades for each fight in a round. Select a fight to see the first contact on the map.
+- Players can join or leave an encounter. The contact gap is 1.5 seconds. Fire from both opponents can connect hits across a longer gap.
+- An encounter can include several kills. A trade kill belongs to the same encounter as the earlier kill. Each trade kill also counts in the kill total.
+- Standard stats and player summaries show attributed WPA. The Win Prob. table breaks it down into kills, damage, flash assists, bomb plants and trades for the match or either side.
+- The homepage links to guides for demo analysis and player statistics, including trades, KAST, ADR, and WPA.
 
 ## 0.2.0 — 2026-12-08
 

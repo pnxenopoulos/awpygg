@@ -472,27 +472,58 @@
               >Stats guide</a
             >
           </div>
-          <fieldset id="stats-filter" aria-label="Playing side">
-            <label
-              ><input
-                type="radio"
-                name="stats-side"
-                value="match"
-                checked
-              /><span>Match totals</span></label
+          <div class="stats-controls">
+            <fieldset
+              class="stats-selector"
+              id="stats-view"
+              aria-label="Statistics view"
             >
-            <label
-              ><input type="radio" name="stats-side" value="ct" /><span
-                >CT</span
-              ></label
+              <label
+                ><input
+                  type="radio"
+                  name="stats-view"
+                  value="standard"
+                  checked
+                /><span>Standard</span></label
+              >
+              <label
+                ><input
+                  type="radio"
+                  name="stats-view"
+                  value="probability"
+                /><span>Win Prob.</span></label
+              >
+            </fieldset>
+            <fieldset
+              class="stats-selector"
+              id="stats-filter"
+              aria-label="Playing side"
             >
-            <label
-              ><input type="radio" name="stats-side" value="t" /><span
-                >T</span
-              ></label
-            >
-          </fieldset>
+              <label
+                ><input
+                  type="radio"
+                  name="stats-side"
+                  value="match"
+                  checked
+                /><span>Match totals</span></label
+              >
+              <label
+                ><input type="radio" name="stats-side" value="ct" /><span
+                  >CT</span
+                ></label
+              >
+              <label
+                ><input type="radio" name="stats-side" value="t" /><span
+                  >T</span
+                ></label
+              >
+            </fieldset>
+          </div>
         </div>
+        <p class="stats-note" id="spatial-note" hidden>
+          Map data is unavailable for some plant support calculations. The
+          planter receives any unassigned player share.
+        </p>
         <div
           class="stats-scroll"
           tabindex="0"

@@ -1,4 +1,4 @@
-import { roundWpa } from './win-probability.js';
+import { roundWpa, wpaComponents } from './win-probability.js';
 
 const counters = [
   'kills',
@@ -33,9 +33,14 @@ function total() {
   };
 }
 
-function countRound(stats, line, wpa) {
+function addShares(stats, shares) {
+  for (const key of wpaComponents)
+    stats[key] = (stats[key] ?? 0) + (shares[key] ?? 0);
+  stats.wpa = wpaComponents.reduce((sum, key) => sum + stats[key], 0);
+}
+
+function countRound(stats, line) {
   stats.rounds++;
-  if (wpa != null) stats.wpa = (stats.wpa ?? 0) + wpa;
   for (const key of counters) stats[key] += line?.[key] ?? 0;
   stats.damage += line?.damage ?? 0;
   stats.kastRounds += Number(!line?.missed_kast);
@@ -72,21 +77,37 @@ export function matchPlayerStats(
       if (!participants.has(id) && (line.side === 2 || line.side === 3))
         participants.set(id, { id, name: line.name || id, side: line.side });
     }
-    for (const { id, name, side } of participants.values()) {
+    function rowFor(id, name, side) {
       const team = teams[teamsBySide[side - 2]];
-      let row = team.get(id);
-      if (!row) {
-        row = { id, name, match: null, ct: null, t: null };
-        team.set(id, row);
-      }
-      // Awpy combat events cannot attribute a Steam ID to an anonymous bot.
-      if (id.startsWith('bot/')) continue;
+      if (!team.has(id))
+        team.set(id, { id, name, match: null, ct: null, t: null });
+      return team.get(id);
+    }
+    function totalsFor(row, side) {
+      if (!players.has(row.id)) players.set(row.id, total());
       const field = side === 3 ? 'ct' : 't';
-      const wpa = credits ? (credits.get(id) ?? 0) : null;
-      countRound((row[field] ??= total()), lines[id], wpa);
-      countRound((row.match ??= total()), lines[id], wpa);
-      if (!players.has(id)) players.set(id, total());
-      countRound(players.get(id), lines[id], wpa);
+      return [
+        (row[field] ??= total()),
+        (row.match ??= total()),
+        players.get(row.id),
+      ];
+    }
+    for (const { id, name, side } of participants.values()) {
+      const row = rowFor(id, name, side);
+      if (id.startsWith('bot/')) continue;
+      for (const stats of totalsFor(row, side)) {
+        countRound(stats, lines[id]);
+        if (credits && stats.wpa == null) addShares(stats, {});
+      }
+    }
+    // Attribute on the side of the actual event, including helpers who left
+    // before the next roster snapshot. This also preserves mid-round side changes.
+    for (const [id, scopes] of credits ?? []) {
+      const name = participants.get(id)?.name ?? lines[id]?.name ?? id;
+      for (const [side, shares] of scopes) {
+        for (const stats of totalsFor(rowFor(id, name, side), side))
+          addShares(stats, shares);
+      }
     }
   }
   return { teams: teams.map((team) => [...team.values()]), players };

@@ -1,10 +1,10 @@
-// Connected opponent pairs form one fight while the same players are involved.
+// A fight can gain or lose players while its active contacts stay connected.
 // Steam IDs stay strings throughout, including keys for simultaneous fights.
 const compareIds = new Intl.Collator('en', { numeric: true }).compare;
 
-function groups(edges) {
+function groups(pairs) {
   const components = [];
-  for (const { attacker, victim } of edges.values()) {
+  for (const { attacker, victim } of pairs) {
     const joined = new Set([attacker, victim]);
     for (let i = components.length - 1; i >= 0; i--) {
       const group = components[i];
@@ -20,7 +20,102 @@ function groups(edges) {
     .sort((a, b) => compareIds(a[0], b[0]));
 }
 
-// Browser equivalent of awpy.encounters.find with its default one-second gap
+function liveGroups(edges, contacts) {
+  const recent = [...edges.values()];
+  return groups([...recent, ...contacts]).map((members) => ({
+    members,
+    owners: new Set(
+      recent
+        .filter((edge) => members.includes(edge.attacker))
+        .map((edge) => edge.fight),
+    ),
+  }));
+}
+
+const pairKey = (a, b) => [a, b].sort().join('/');
+
+// Both players must fire between the two contacts. The longest pause for
+// either player, including the intervals at the two ends, must fit the gap.
+function keptFiring(shots = [], start, end, gap) {
+  let lo = 0,
+    hi = shots.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (shots[mid] <= start) lo = mid + 1;
+    else hi = mid;
+  }
+  let last = start;
+  for (let i = lo; i < shots.length && shots[i] < end; i++) {
+    const tick = shots[i];
+    if (tick - last > gap) return false;
+    last = tick;
+  }
+  return last > start && end - last <= gap;
+}
+
+function returnFire(attacks, shots, gap) {
+  const lastPair = new Map(),
+    lastSeen = new Map(),
+    extensions = new Map();
+  for (const tick of [...attacks.keys()].sort((a, b) => a - b)) {
+    const pairs = attacks.get(tick);
+    for (const { attacker, victim } of pairs) {
+      const key = pairKey(attacker, victim),
+        start = lastPair.get(key);
+      if (
+        start != null &&
+        tick - start > gap &&
+        [attacker, victim].every(
+          (id) =>
+            lastSeen.get(id) === start &&
+            keptFiring(shots?.[id], start, tick, gap),
+        )
+      ) {
+        extensions.set(start + ':' + key, tick);
+      }
+    }
+    for (const { attacker, victim } of pairs) {
+      lastPair.set(pairKey(attacker, victim), tick);
+      lastSeen.set(attacker, tick);
+      lastSeen.set(victim, tick);
+    }
+  }
+  return extensions;
+}
+
+function joinExchanges(fights, links) {
+  const parents = new Map();
+  function root(fight) {
+    while (parents.has(fight)) fight = parents.get(fight);
+    return fight;
+  }
+  for (const [a, b] of links) {
+    const first = root(a),
+      second = root(b);
+    if (first !== second) parents.set(second, first);
+  }
+  const merged = new Map();
+  for (const f of fights) {
+    const id = root(f);
+    const group = merged.get(id);
+    if (!group) {
+      merged.set(id, { ...f });
+      continue;
+    }
+    if (f.end > group.end || (f.end === group.end && f.reason === 'death')) {
+      group.end = f.end;
+      group.reason = f.reason;
+    }
+    group.members = [...new Set([...group.members, ...f.members])].sort(
+      compareIds,
+    );
+    group.kills += f.kills;
+    group.trades += f.trades;
+  }
+  return [...merged.values()];
+}
+
+// Browser equivalent of awpy.encounters.find with its default 1.5-second gap
 // and observed contacts only. Each tick's hits precede its casualties.
 export function roundEncounters(round, rate) {
   const start = round.freeze_end_tick;
@@ -29,81 +124,129 @@ export function roundEncounters(round, rate) {
     round.attacks?.map(({ tick, pairs }) => [tick, pairs]),
   );
   const deaths = new Map();
+  const deathTick = new Map();
   for (const e of round.events) {
     if (e.kind !== 'kill' || e.tick < start || !e.target_id) continue;
     if (!deaths.has(e.tick)) deaths.set(e.tick, []);
     deaths.get(e.tick).push(e);
+    deathTick.set(e.target_id, e.tick);
   }
+  for (const [tick, pairs] of attacks)
+    attacks.set(
+      tick,
+      pairs.filter(
+        ({ attacker, victim }) =>
+          (deathTick.get(attacker) ?? Infinity) >= tick &&
+          (deathTick.get(victim) ?? Infinity) >= tick,
+      ),
+    );
   const ticks = new Set([...attacks.keys(), ...deaths.keys(), round.end_tick]);
   const fights = [],
-    edges = new Map(),
-    active = new Map(),
-    dead = new Set();
-  const gap = Math.round(rate);
-  function closeChanged(components, reason) {
-    const remaining = new Set(components.map((ids) => ids.join('/')));
-    for (const [key, fight] of active) {
-      if (!remaining.has(key)) {
-        fight.reason = reason;
-        active.delete(key);
-      }
-    }
-  }
+    edges = new Map();
+  const gap = Math.round(rate * 1.5);
+  const extensions = returnFire(attacks, round.shots, gap);
+  const killOwner = new Map(),
+    lastKill = new Map(),
+    links = [];
 
   for (const tick of [...ticks].sort((a, b) => a - b)) {
-    const size = edges.size;
-    for (const [key, edge] of edges)
-      if (tick - edge.tick > gap) edges.delete(key);
-    if (edges.size !== size) closeChanged(groups(edges), 'inactivity');
+    const previous = new Set([...edges.values()].map((edge) => edge.fight));
+    for (const [key, edge] of edges) if (tick > edge.expiry) edges.delete(key);
 
-    const contacts = (attacks.get(tick) ?? []).filter(
-      ({ attacker, victim }) => !dead.has(attacker) && !dead.has(victim),
-    );
-    for (const { attacker, victim } of contacts) {
-      const key = [attacker, victim].sort().join('/');
-      edges.set(key, { attacker, victim, tick });
+    const contacts = attacks.get(tick) ?? [];
+    let components = liveGroups(edges, contacts);
+    const successors = new Map();
+    for (const { owners } of components)
+      for (const fight of owners)
+        successors.set(fight, (successors.get(fight) ?? 0) + 1);
+    for (const fight of previous)
+      if (!successors.has(fight) && fight.reason !== 'death')
+        fight.reason = 'inactivity';
+
+    // Preserve independent earlier fights when a new contact joins them.
+    // After a genuine join or split, only fresh contacts start a new fight.
+    const regrouped = new Set();
+    for (const { owners } of components)
+      for (const fight of owners)
+        if (owners.size > 1 || successors.get(fight) > 1) regrouped.add(fight);
+    if (regrouped.size) {
+      for (const fight of regrouped) fight.reason = 'membership_change';
+      for (const [key, edge] of edges)
+        if (regrouped.has(edge.fight)) edges.delete(key);
+      components = liveGroups(edges, contacts);
     }
-    const components = groups(edges);
-    closeChanged(components, 'membership_change');
     const kills = deaths.get(tick) ?? [];
     const casualties = new Set(kills.map((e) => e.target_id));
-    for (const members of components) {
-      const key = members.join('/');
-      let fight = active.get(key);
-      if (contacts.some((c) => members.includes(c.attacker))) {
-        if (!fight) {
-          fight = {
-            start: tick,
-            end: tick,
-            members,
-            kills: 0,
-            reason: 'round_end',
-          };
-          active.set(key, fight);
-          fights.push(fight);
-        }
-        fight.end = tick;
-        fight.kills += kills.filter(
-          (e) =>
-            members.includes(e.actor_id) &&
-            e.side !== e.target_side &&
-            contacts.some(
-              (c) => c.attacker === e.actor_id && c.victim === e.target_id,
-            ),
-        ).length;
+    const newKills = new Map();
+    for (const { members, owners } of components) {
+      let [fight] = owners;
+      if (!fight) {
+        fight = {
+          start: tick,
+          end: tick,
+          members,
+          kills: 0,
+          trades: 0,
+          reason: 'round_end',
+        };
+        fights.push(fight);
       }
-      if (fight && members.some((id) => casualties.has(id))) {
+      const evidence = contacts.filter((c) => members.includes(c.attacker));
+      if (evidence.length) {
+        fight.members = [...new Set([...fight.members, ...members])].sort(
+          compareIds,
+        );
+        fight.end = tick;
+        fight.reason = 'round_end';
+        for (const { attacker, victim } of evidence) {
+          for (const id of [attacker, victim]) {
+            const previous = lastKill.get(id);
+            lastKill.delete(id);
+            if (
+              previous &&
+              tick - previous.tick <= gap &&
+              previous.fight.end === previous.tick &&
+              previous.tick < fight.start
+            )
+              links.push([previous.fight, fight]);
+          }
+          const key = pairKey(attacker, victim);
+          const expiry = extensions.get(tick + ':' + key) ?? tick + gap;
+          edges.set(key, { attacker, victim, expiry, fight });
+        }
+        for (const e of kills) {
+          if (
+            e.side === e.target_side ||
+            !evidence.some(
+              (c) => c.attacker === e.actor_id && c.victim === e.target_id,
+            )
+          )
+            continue;
+          fight.kills++;
+          killOwner.set(tick + ':' + e.target_id, fight);
+          newKills.set(e.actor_id, { tick, fight });
+          const earlier = killOwner.get(
+            e.traded_death_tick + ':' + e.traded_id,
+          );
+          if (earlier) {
+            links.push([earlier, fight]);
+            fight.trades++;
+          }
+        }
+      }
+      if (members.some((id) => casualties.has(id))) {
         fight.end = tick;
         fight.reason = 'death';
-        active.delete(key);
       }
     }
     if (casualties.size) {
-      for (const id of casualties) dead.add(id);
       for (const [key, edge] of edges)
         if (casualties.has(edge.attacker) || casualties.has(edge.victim))
           edges.delete(key);
+      const continuing = new Set([...edges.values()].map((edge) => edge.fight));
+      for (const [id, kill] of newKills)
+        if (!continuing.has(kill.fight)) lastKill.set(id, kill);
     }
   }
-  return fights;
+  return joinExchanges(fights, links);
 }

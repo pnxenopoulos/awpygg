@@ -54,7 +54,11 @@ let roundEffects, matchScore, playerStats;
 let modelRequest,
   winModel,
   winSamples = [];
-const statsTable = new StatsTable($('stats-table'), $('stats-filter'));
+const statsTable = new StatsTable(
+  $('stats-table'),
+  $('stats-filter'),
+  $('stats-view'),
+);
 let activeReplay = null;
 const timeline = new EventTimeline($('events'), $('phase-bands'), (tick) =>
   seekTick(frames.ticks[Math.min(round().hi, frames.lowerBound(tick))]),
@@ -184,6 +188,9 @@ async function showMatch(meta, buffer, fileName, token) {
   );
   const names = matchScore.names.map(shortTeam);
   statsTable.setMatch(names, playerStats.teams);
+  $('spatial-note').hidden =
+    meta.plantSupportAvailable !== false ||
+    !meta.events.some((e) => e.kind === 'finish_plant');
   setMatchTab('demo');
   const scores = matchScore.final;
   const title = $('match-title');
@@ -840,7 +847,7 @@ for (const kind of ['dragover', 'drop'])
 
 const encounterReasons = {
   death: 'Player died',
-  membership_change: 'Participants changed',
+  membership_change: 'Fights joined or split',
   inactivity: 'Contact lost',
   round_end: 'Round ended',
 };
@@ -891,9 +898,12 @@ function showEncounters() {
       );
       participants.append(group);
     }
-    const result = fight.kills
+    let result = fight.kills
       ? fight.kills + (fight.kills === 1 ? ' kill' : ' kills')
       : encounterReasons[fight.reason];
+    if (fight.trades)
+      result +=
+        ' · ' + fight.trades + (fight.trades === 1 ? ' trade' : ' trades');
     button.append(
       when,
       participants,

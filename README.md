@@ -15,13 +15,13 @@ Open [the local viewer](http://localhost:4174). Set `PORT` to change the port. T
 
 ## Version and changelog
 
-The version in `package.json` appears in the website header and links to the release notes. For a new version, bump `version` and prepend a dated entry to [CHANGELOG.md](CHANGELOG.md) using the existing heading and bullet format. The build checks that the newest entry matches the package version and generates the public changelog.
+Use the full version in `package.json` and [CHANGELOG.md](CHANGELOG.md). For each release, add one dated entry at the top of the changelog. The build checks that the versions match. The site shows `0.3.0` as `v0.3`. It shows a nonzero patch number in full.
 
 ## Controls
 
 - Choose or drop an uncompressed `.dem` on the index page. Click **awpy.gg** to return to the index. **Open demo** also works during playback. The loading dialog shows the selected filename and parsing progress.
 - The round list groups regulation and overtime halves, shows the halftime score and keeps the running score in the same team order as the match header. The rightmost icon identifies how each round ended. Choose a round to jump to the end of freeze time. Scrub backward to inspect the buy phase.
-- **Encounters** lists the fights in the selected round. Choose a fight to pause the tactical map on its first contact, or use the round selector to browse another round.
+- **Encounters** lists each encounter in the selected round. Each row shows the players on each side and the outcome. Select a row to pause the map at the first contact.
 - Each side’s roster shows its round buy beside the live player count. Awpy’s equipment-value bands are **Eco** below $5,000, **Half buy** from $5,000 to under $20,000, and **Full buy** from $20,000. The label uses the recorded equipment at freeze end and stays fixed during playback. Regulation pistol rounds are marked **Pistol**.
 - Use **Space** to play or pause and **← / →** to step one recorded tick. Hover or focus an event marker to see who was involved, or click it to seek. Numbered groups open a list of nearby events. Blue shading marks freeze time and red shading follows the planted bomb until defuse or round end.
 - The graph above the slider shows CT win probability in blue and T in gold. Click or drag the graph to seek. The readout follows the latest sample at or before the current tick. Sampling starts at freeze end and runs every second, at kills and bomb plants, and at the round decision. Knife rounds and unsupported outcomes have no estimate.
@@ -30,7 +30,9 @@ The version in `package.json` appears in the website header and links to the rel
 
 ## Replay data
 
-The **WPA** column and player summary show cumulative Win Probability Added in round-win units. A change of 10 percentage points contributes 0.10 WPA. The Stats filters select the whole match or one side. It uses the playback CatBoost model and Awpy’s combat attribution. At each enemy damage or kill tick, the viewer compares the two consecutive snapshots. Attacker–victim pairs on the side whose probability rose share the gain equally. Each attacker receives their share and each victim loses the same amount. A lethal hit counts once. Ticks without both snapshots are skipped.
+The **Standard** table and player summary show Awpy 3.5’s attributed WPA using the playback CatBoost model. **Win Prob.** breaks that same total into five signed components for the whole match, CT, or T. Kills, damage and trades account for both gains and losses. Flash assisters share 25% of a kill’s gain. Traded players can recover part of their loss. A standalone plant gives its player share to the planter and eligible helpers. Team-only shares stay out of player totals. The viewer compares consecutive recorded snapshots and displays changes in round-win units, so 10 percentage points is +0.10 WPA.
+
+The Pages build prepares Awpy’s navigation and visibility data from awpy-data build 2000952. The worker fetches only the opened map’s assets from the site to check walkable distances and visible cover before a plant. Demo data stays in the browser. On maps without these assets, the planter receives any unsupported share.
 
 A module worker reads the selected file, passes the bytes to `awpy::Parser::from_bytes`, indexes completed rounds and events, and packs the recorded player snapshots into a transferable buffer. The main thread indexes the frames and decodes the current tick on demand. Replacing or canceling a parse releases the worker. All demo processing happens in the browser.
 
