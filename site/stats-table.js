@@ -3,7 +3,7 @@ import { attachTooltip } from './tooltip.js';
 export const wpaField = [
   'wpa',
   'WPA',
-  'Win Probability Added. Sum the player’s signed kill, damage, flash assist, bomb plant, and trade contributions across the selected rounds. A 10 percentage-point gain is +0.10 WPA.',
+  'Win Probability Added. Sum the player’s signed damage, trade, flash assist, bomb, and clock contributions across the selected rounds. A 10 percentage-point gain is +0.10 WPA.',
 ];
 const columns = [
   ['name', 'Player'],
@@ -41,14 +41,14 @@ const probability = [
   columns[0],
   ['wpa', 'Total WPA', wpaField[2]],
   [
-    'kill_wpa',
-    'Kills',
-    'Net WPA on non-trade kills and deaths, after flash assists receive their share.',
-  ],
-  [
     'damage_wpa',
     'Damage',
-    'Net WPA from enemy damage dealt or taken on nonlethal hits. Lethal hits count under kills or trades.',
+    'Net WPA from enemy damage dealt and taken, including non-trade kills. A deciding enemy kill uses the observed win.',
+  ],
+  [
+    'trade_wpa',
+    'Trades',
+    'Net WPA from trade kills, their victims and traded teammates. After flash assists, the traded teammate recovers half the smaller of their original loss and the remaining trade gain.',
   ],
   [
     'flash_wpa',
@@ -56,14 +56,14 @@ const probability = [
     'Flash assisters split 25% of the attacking pair’s gain on a kill.',
   ],
   [
-    'plant_wpa',
-    'Bomb plants',
-    'Player WPA from completed plants. Eligible teammates split half of the plant share by support weight. A plant on the same tick as combat gives both shares to the teams.',
+    'bomb_wpa',
+    'Bomb',
+    'Net WPA from plants, defuses and explosions. CTs split plant defense. The planter shares with eligible helpers. Defuses use both full rosters, and explosions use survivors just before the blast.',
   ],
   [
-    'trade_wpa',
-    'Trades',
-    'Net WPA from trade kills, deaths on those kills, and credit recovered by a traded teammate. Recovery is half the smaller of the original loss and the available trade gain after flash assists.',
+    'clock_wpa',
+    'Clock',
+    'When time expires before a plant, compare the observed CT win with the last scored event, or freeze end if there was none. Each side’s survivors split its change equally.',
   ],
 ];
 const wpaFormat = new Intl.NumberFormat('en-US', {

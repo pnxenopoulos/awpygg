@@ -140,6 +140,48 @@ export const timecode = (seconds) => {
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 };
 
+// A delayed game-rules update is only an elimination if the last losing-side
+// death was an enemy kill and the losing roster was already wiped on that tick.
+function roundDecision(r, events, frames, end) {
+  const live = events.filter(
+    (e) => e.tick > r.freeze_end_tick && e.tick <= end,
+  );
+  const defuse = live.find((e) => e.kind === 'defuse');
+  if (defuse) return { kind: 'defuse', tick: defuse.tick };
+  if (r.reason === 1) return { kind: 'explosion', tick: end };
+  if (r.reason === 12) return { kind: 'clock', tick: end };
+  if (r.reason !== 8 && r.reason !== 9) return null;
+  const loser = r.winner === 3 ? 'terrorist' : 'counter-terrorist';
+  const kill = live.findLast(
+    (e) => e.kind === 'kill' && e.target_side === loser,
+  );
+  const winnerSide = r.winner === 3 ? 'counter-terrorist' : 'terrorist';
+  if (
+    !kill ||
+    kill.side !== winnerSide ||
+    !kill.actor_id ||
+    !kill.target_id ||
+    kill.actor_id === '0' ||
+    kill.target_id === '0' ||
+    kill.actor_id === kill.target_id
+  )
+    return null;
+  if (kill.tick < end) {
+    const i = frames.lowerBound(kill.tick);
+    if (frames.ticks[i] !== kill.tick) return null;
+    const losing = frames
+      .read(i)
+      .filter((p) => p.side === (r.winner === 3 ? 2 : 3));
+    if (!losing.length || losing.some((p) => p.hp > 0)) return null;
+  }
+  return {
+    kind: 'kill',
+    tick: kill.tick,
+    attacker: kill.actor_id,
+    victim: kill.target_id,
+  };
+}
+
 export function roundWindows(metadata, frames) {
   const attacks =
     metadata.attack_ticks &&
@@ -152,23 +194,38 @@ export function roundWindows(metadata, frames) {
       r.start_tick ??
       r.freeze_end_tick ??
       (i ? metadata.rounds[i - 1].end_tick + 1 : frames.ticks[0]);
+    const events = metadata.events
+      .filter((e) => e.tick >= start && e.tick <= r.end_tick)
+      .sort((a, b) => a.tick - b.tick);
+    const blast =
+      r.reason === 1 &&
+      events.find(
+        (e) => e.kind === 'bomb_exploded' && e.tick > r.freeze_end_tick,
+      );
+    const bound =
+      blast?.tick ?? metadata.decision_ticks?.[r.round_num] ?? r.end_tick;
+    const decision =
+      r.freeze_end_tick == null
+        ? null
+        : roundDecision(r, events, frames, bound);
+    const end = decision?.tick ?? bound;
     const lo = frames.lowerBound(start);
-    const hi = frames.lowerBound(r.end_tick + 1) - 1;
+    const hi = frames.lowerBound(end + 1) - 1;
     return {
       ...r,
+      end_tick: end,
+      score_tick: r.end_tick,
+      decision,
+      postplant: metadata.postplant,
       start,
       lo,
       hi,
       shots: metadata.effects?.shots ?? {},
       attacks: attacks?.filter(
         ({ tick }) =>
-          r.freeze_end_tick != null &&
-          tick >= r.freeze_end_tick &&
-          tick <= r.end_tick,
+          r.freeze_end_tick != null && tick >= r.freeze_end_tick && tick <= end,
       ),
-      events: metadata.events
-        .filter((e) => e.tick >= start && e.tick <= r.end_tick)
-        .sort((a, b) => a.tick - b.tick),
+      events: events.filter((e) => e.tick <= end),
     };
   });
 }

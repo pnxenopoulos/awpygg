@@ -88,6 +88,12 @@
           Select a marker to seek to that event. The background bands mark
           freeze time and the period after the bomb plant.
         </p>
+        <p>The graph uses CatBoost round-win v2. After the plant it accounts for
+          the bomb timer, active defuse timing, CT movement and estimated time to
+          reach and defuse the bomb. Hover, focus, or tap <strong>Win probability</strong>
+          for the separate round-end v2 estimates of a defuse, explosion, elimination
+          of either side, or time expiry. Predictions stop at the decision and the
+          readout shows who won.</p>
         <figure class="guide-figure">
           <a
             href="./round-timeline.png"
@@ -101,7 +107,7 @@
           /></a>
           <figcaption>
             At 1:45 in round 6, the plant marker lines up with the start of the
-            red band. At this tick, the model gives T a 69% chance to win.
+            red band. At the plant, the model gives T a 65% chance to win.
           </figcaption>
         </figure>
         <h2>Review a retake</h2>

@@ -839,6 +839,28 @@ h1 {
   color: var(--muted);
   font-size: 0.8rem;
 }
+#win-info {
+  color: inherit;
+}
+#win-info:hover,
+#win-info:focus-visible {
+  color: var(--gold);
+}
+.probability-details small {
+  display: block;
+  color: var(--muted);
+}
+.probability-details dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 16px;
+  margin: 6px 0 0;
+}
+.probability-details dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 .win-readout strong {
   font: 500 0.74rem var(--mono);
 }
@@ -2432,4 +2454,12 @@ dialog::backdrop {
     grid-column: 3;
     grid-row: 1 / span 2;
   }
+}
+
+.wpa-glossary dt {
+  margin-top: 0.8rem;
+  font-weight: 700;
+}
+.wpa-glossary dd {
+  margin-left: 0;
 }

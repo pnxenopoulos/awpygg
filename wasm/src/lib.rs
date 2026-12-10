@@ -1,6 +1,7 @@
 mod effects;
 mod plant_credit;
 mod player_stats;
+pub mod postplant;
 mod scoreboard;
 
 // The worker consumes these milestones while Awpy's synchronous WASM passes run.
@@ -83,7 +84,9 @@ impl Demo {
                 },
             )
             .map_err(|e| e.to_string())?;
-        let rounds = inputs.rounds();
+        let bounded =
+            postplant::live_rounds(&self.parser, inputs.rounds(), &inputs.event_datasets().bomb)?;
+        let rounds = bounded.as_slice();
         let first = rounds
             .first()
             .ok_or("This recording contains no completed rounds.")?;
@@ -137,6 +140,8 @@ impl Demo {
             map: Option<String>,
             rate: f32,
             rounds: &'a [awpy::Round],
+            decision_ticks: BTreeMap<i32, i32>,
+            postplant: BTreeMap<i32, postplant::PlantState>,
             clans: HashMap<String, &'a String>,
             events: Vec<serde_json::Value>,
             attack_ticks: BTreeMap<i32, BTreeSet<player_stats::Attack>>,
@@ -144,7 +149,7 @@ impl Demo {
             effects: effects::Effects,
             scoreboard: scoreboard::Scoreboard,
         }
-        let mut scoreboard = scoreboard::Scoreboard::new(rounds);
+        let mut scoreboard = scoreboard::Scoreboard::new(inputs.rounds());
         report_progress("utility", 0);
         let effects = effects::collect(
             &self.parser,
@@ -153,10 +158,17 @@ impl Demo {
         )
         .map_err(|e| e.to_string())?;
         serde_json::to_string(&ReplayIndex {
-            version: 10,
+            version: 11,
+            postplant: postplant::collect(&self.parser, rounds, &data.bomb, nav)?,
             map: header.map_name,
             rate: interval.recip(),
-            rounds,
+            rounds: inputs.rounds(),
+            decision_ticks: rounds
+                .iter()
+                .zip(inputs.rounds())
+                .filter(|(r, original)| r.end_tick < original.end_tick)
+                .map(|(r, _)| (r.round_num, r.end_tick))
+                .collect(),
             clans,
             round_stats,
             attack_ticks: player_stats::attack_ticks(inputs.event_datasets()),

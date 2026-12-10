@@ -12,6 +12,7 @@ import { EventTimeline, outcomeIcon, phaseNames } from './timeline.js';
 import { roundProbabilities } from './win-probability.js';
 import { matchPlayerStats } from './player-stats.js';
 import { StatsTable, formatPlayerStat, wpaField } from './stats-table.js';
+import { attachTooltip } from './tooltip.js';
 import { Radar } from './radar.js';
 import { RoundEffects } from './effects.js';
 import { grenadeKinds, itemName, itemUrl } from './equipment.js';
@@ -51,8 +52,9 @@ let worker = null,
   anchorTick = 0,
   anchorTime = 0;
 let roundEffects, matchScore, playerStats;
-let modelRequest,
-  winModel,
+const modelRequests = new Map();
+let winModel,
+  endModel,
   winSamples = [];
 const statsTable = new StatsTable(
   $('stats-table'),
@@ -130,14 +132,27 @@ function observedSites(events) {
   }));
 }
 
+function loadProbabilityModel(kind) {
+  if (!modelRequests.has(kind)) {
+    const request = fetchFile(
+      './assets/models/catboost-round-' + kind + '-v2.json',
+    )
+      .then((response) => response.json())
+      .catch(() => {
+        modelRequests.delete(kind);
+        return null;
+      });
+    modelRequests.set(kind, request);
+  }
+  return modelRequests.get(kind);
+}
+
 async function showMatch(meta, buffer, fileName, token) {
-  modelRequest ??= fetchFile('./assets/models/catboost-round-win-v1.json')
-    .then((response) => response.json())
-    .catch(() => {
-      modelRequest = null;
-      return null;
-    });
-  const [maps, model] = await Promise.all([mapCatalog, modelRequest]);
+  const [maps, model, endings] = await Promise.all([
+    mapCatalog,
+    loadProbabilityModel('win'),
+    loadProbabilityModel('end'),
+  ]);
   if (token !== loadId || !dialog.open) return;
   const decoded = new Frames(buffer);
   const windows = roundWindows(meta, decoded);
@@ -147,6 +162,7 @@ async function showMatch(meta, buffer, fileName, token) {
   stopPlayback();
   metadata = meta;
   winModel = model;
+  endModel = endings;
   frames = decoded;
   rounds = windows;
   selected = null;
@@ -325,6 +341,7 @@ function chooseRound(index) {
     frames,
     r,
     rate(),
+    endModel,
   );
   drawWinPlot();
   toolButtons.forEach((id) => ($(id).disabled = false));
@@ -357,16 +374,73 @@ function drawWinPlot() {
   );
 }
 
+const outcomeLabels = {
+  bomb_defusal: 'Bomb defusal',
+  bomb_exploded: 'Bomb explosion',
+  ct_eliminated: 'CTs eliminated',
+  t_eliminated: 'Ts eliminated',
+  time_ran_out: 'Time expired',
+};
+
+function percent(p) {
+  if (p < 0.0005) return '<0.1%';
+  if (p > 0.9995) return '>99.9%';
+  return (100 * p).toFixed(p < 0.005 || p >= 0.995 ? 1 : 0) + '%';
+}
+
+const probabilityDetails = el('div', 'probability-details');
+let displayedSample, displayedNote;
+function updateProbabilityDetails() {
+  probabilityDetails.replaceChildren(
+    el('strong', '', 'Round outcomes · CatBoost v2'),
+  );
+  if (!displayedSample?.outcomes) {
+    probabilityDetails.append(
+      el('p', '', displayedNote || 'Outcome estimates unavailable'),
+    );
+    return;
+  }
+  probabilityDetails.append(
+    el(
+      'small',
+      '',
+      'Sample tick ' + displayedSample.tick.toLocaleString('en-US'),
+    ),
+  );
+  const list = el('dl');
+  for (const [key, label] of Object.entries(outcomeLabels)) {
+    list.append(
+      el('dt', '', label),
+      el('dd', '', percent(displayedSample.outcomes[key])),
+    );
+  }
+  probabilityDetails.append(list);
+}
+attachTooltip($('win-info'), () => {
+  updateProbabilityDetails();
+  return probabilityDetails;
+});
+
 function showWinProbability(tick) {
-  const sample = winSamples.findLast((p) => p.tick <= tick);
-  const ct = sample ? Math.round(100 * sample.ct) : null;
-  const ctLabel = sample ? 'CT ' + ct + '%' : '';
-  const tLabel = sample ? 'T ' + (100 - ct) + '%' : '';
-  const note = sample
-    ? ''
-    : winSamples.length
-      ? 'Starts at live play'
-      : 'Unavailable';
+  const ended = tick >= round().end_tick;
+  const sample = ended ? null : winSamples.findLast((p) => p.tick <= tick);
+  const ctLabel = sample ? 'CT ' + percent(sample.ct) : '';
+  const tLabel = sample ? 'T ' + percent(1 - sample.ct) : '';
+  const note = ended
+    ? [2, 3].includes(round().winner)
+      ? sideName(round().winner) + ' won'
+      : 'Round ended'
+    : sample
+      ? ''
+      : winSamples.length
+        ? 'Starts at live play'
+        : 'Unavailable';
+  if (displayedSample !== sample || displayedNote !== note) {
+    displayedSample = sample;
+    displayedNote = note;
+    if ($('win-info').hasAttribute('aria-describedby'))
+      updateProbabilityDetails();
+  }
   $('win-ct').textContent = ctLabel;
   $('win-t').textContent = tLabel;
   $('win-note').textContent = note;

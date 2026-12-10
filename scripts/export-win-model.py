@@ -1,4 +1,4 @@
-"""Package the cs2-win-prob binary CatBoost release for the static viewer."""
+"""Package the cs2-win-prob CatBoost round-win or round-end release for the static viewer."""
 
 import json
 from argparse import ArgumentParser
@@ -11,8 +11,9 @@ from catboost import CatBoostClassifier
 
 def export(release: Path, output: Path) -> None:
     manifest = json.loads((release / "model-manifest.json").read_text())
-    if manifest["name"] != "catboost-round-win" or manifest["target"] != "round_winner":
-        raise ValueError("expected the CatBoost round-win release")
+    targets = {"catboost-round-win": "round_winner", "catboost-round-end": "round_end_reason"}
+    if manifest["name"] not in targets or manifest["target"] != targets[manifest["name"]]:
+        raise ValueError("expected a CatBoost round-win or round-end release")
     for name in ("model.cbm", "features.json"):
         with (release / name).open("rb") as file:
             if file_digest(file, "sha256").hexdigest() != manifest["assets"][name]:
@@ -21,7 +22,7 @@ def export(release: Path, output: Path) -> None:
     schema = json.loads((release / "features.json").read_text())
     model = CatBoostClassifier()
     model.load_model(release / "model.cbm")
-    if (list(model.classes_) != ["T", "CT"] or model.feature_names_ != schema["input_columns"]
+    if (list(model.classes_) != schema["classes"] or model.feature_names_ != schema["input_columns"]
             or schema["numeric_missing_value"] != -1):
         raise ValueError("incompatible feature encoding or class order")
     with TemporaryDirectory() as tmp:
@@ -38,9 +39,17 @@ def export(release: Path, output: Path) -> None:
                 raise ValueError("expected numerical splits on the one-hot inputs")
             splits.append([indices[split["float_feature_index"]], split["border"]])
         trees.append({"splits": splits, "leaves": tree["leaf_values"]})
-    scale, (bias,) = src["scale_and_bias"]
+    scale, biases = src["scale_and_bias"]
+    binary = manifest["name"] == "catboost-round-win"
+    if binary and schema["classes"] != ["T", "CT"]:
+        raise ValueError("unexpected class order for the round-win model")
+    bias = biases[0] if binary else biases
     data = dict(tag=manifest["tag"], sha256=manifest["assets"]["model.cbm"],
                 columns=schema["input_columns"], scale=scale, bias=bias, trees=trees)
+    if not binary:
+        data["classes"] = schema["classes"]
+    if "uncontested_defuse" in schema:
+        data["uncontested_defuse"] = schema["uncontested_defuse"]
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(data, separators=(",", ":"), allow_nan=False) + "\n")
 

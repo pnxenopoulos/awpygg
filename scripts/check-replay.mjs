@@ -187,21 +187,40 @@ assert.deepEqual(
 // Native CatBoost predict_proba on the model project's prepare_round_timeline,
 // with the same Awpy revision as the browser. Includes a plant and live defuse.
 const model = JSON.parse(
-  await get('site/assets/models/catboost-round-win-v1.json'),
+  await get('site/assets/models/catboost-round-win-v2.json'),
 );
-const predictions = rounds.flatMap((r) =>
-  roundProbabilities(model, meta.map, frames, r, meta.rate),
+const endModel = JSON.parse(
+  await get('site/assets/models/catboost-round-end-v2.json'),
 );
-assert.equal(predictions.length, 1566);
-for (const [tick, ct] of [
-  [1274, 0.43787752138112324],
-  [13141, 0.9617526819516004],
-  [94753, 0.3897588639350295],
-  [95832, 0.8928300363517953],
-  [96140, 0.8069826798066934],
-  [145882, 0.002633045057703276],
-]) {
-  assert.ok(Math.abs(predictions.find((p) => p.tick === tick).ct - ct) < 1e-12);
+const reference = JSON.parse(await get('scripts/fixtures/mirage/win-v2.json'));
+assert.equal(endModel.tag, 'model/catboost-round-end/v2.0.0');
+assert.equal(endModel.sha256, reference.endModelSha256);
+const predictions = new Map();
+for (const r of rounds) {
+  const live = roundProbabilities(
+    model,
+    meta.map,
+    frames,
+    r,
+    meta.rate,
+    endModel,
+  );
+  assert.ok(live.length > 0 && live.every((p) => p.tick < r.end_tick));
+  for (const p of live) predictions.set(p.tick, p);
+}
+for (const {
+  tick,
+  ct_win_probability,
+  ...outcomes
+} of reference.nativePredictions) {
+  const prediction = predictions.get(tick);
+  assert.ok(Math.abs(prediction.ct - ct_win_probability) < 1e-12);
+  for (const [name, expected] of Object.entries(outcomes)) {
+    assert.ok(
+      Math.abs(prediction.outcomes[name] - expected) < 1e-12,
+      name + ' at ' + tick,
+    );
+  }
 }
 assert.deepEqual(
   roundProbabilities(
@@ -214,6 +233,39 @@ assert.deepEqual(
   [],
 );
 assert.equal(frames.ticks[index + 1], 18898);
+// The native reference includes the defuse transition between regular samples.
+assert.equal(model.tag, 'model/catboost-round-win/v2.0.0');
+assert.equal(model.tag, reference.tag);
+assert.equal(model.sha256, reference.sha256);
+// The outcome tick is a UI result. Scoring it would clear the defuse flag.
+const delayed = {
+  ...meta,
+  rounds: [{ ...plantedRound, end_tick: plantedRound.end_tick + 8 }],
+};
+const [bounded] = roundWindows(delayed, frames);
+assert.equal(bounded.end_tick, 96140);
+const liveFrames = Object.create(frames);
+liveFrames.read = (index) => {
+  assert.ok(frames.ticks[index] < bounded.end_tick);
+  return frames.read(index);
+};
+const corrected = roundProbabilities(
+  model,
+  meta.map,
+  liveFrames,
+  { ...bounded, postplant: reference.postplant },
+  meta.rate,
+);
+for (const [tick, expected] of reference.samples) {
+  assert.ok(
+    Math.abs(corrected.find((s) => s.tick === tick)?.ct - expected) < 1e-12,
+    'v2 CT probability at tick ' + tick,
+  );
+}
+const attempt = corrected.filter((p) => p.tick >= 95820);
+assert.ok(attempt.length >= 2 && attempt.every((p) => p.ct === 478 / 480));
+assert.equal(attempt.at(-1).tick, bounded.end_tick - 1);
+assert.ok(corrected.find((p) => p.tick === 94753).ct < 0.9);
 const table = matchPlayerStats(meta, rounds, frames, score, model);
 const stats = table.players.get(player.id);
 assert.deepEqual(
@@ -229,7 +281,7 @@ assert.deepEqual(
   [5, 5],
 );
 const zywoo = table.teams[1].find((row) => row.id === player.id);
-// Awpy-Python 3.5 attributed WPA with the site's CatBoost predictions.
+// Awpy-Python 3.6 attributed WPA with the site's CatBoost predictions.
 const expectedWpa = JSON.parse(await get('scripts/fixtures/mirage/wpa.json'));
 for (const row of table.teams.flat()) {
   for (const scope of ['match', 'ct', 't']) {
@@ -252,16 +304,17 @@ const plantOnly = (changes) =>
     {
       ...plantedRound,
       attacks: [],
+      decision: null,
       events: [{ ...plant, ...changes }],
     },
     meta.rate,
   );
-const full = plantOnly({ support: {} }).get(plant.actor_id).get(2).plant_wpa;
+const full = plantOnly({ support: {} }).get(plant.actor_id).get(2).bomb_wpa;
 const shared = plantOnly({ support: { helperA: 1, helperB: 3 } });
 assert.notEqual(full, 0);
-assert.equal(shared.get(plant.actor_id).get(2).plant_wpa, full / 2);
-assert.equal(shared.get('helperA').get(2).plant_wpa, full / 8);
-assert.equal(shared.get('helperB').get(2).plant_wpa, (full * 3) / 8);
+assert.equal(shared.get(plant.actor_id).get(2).bomb_wpa, full / 2);
+assert.equal(shared.get('helperA').get(2).bomb_wpa, full / 8);
+assert.equal(shared.get('helperB').get(2).bomb_wpa, (full * 3) / 8);
 assert.equal(plantOnly({ mixed_combat: true }).size, 0);
 assert.equal(plantOnly({ actor_id: null }).size, 0);
 assert.equal(

@@ -19,11 +19,52 @@ const outcomes = new Set([
 ]);
 const missingCoordinate = -2147483648;
 
-function ctProbability(model, map, players, tick, freezeEnd, plant, rate) {
+// Model a snapshot using the last observations available at this tick.
+function latest(observations, tick) {
+  if (!observations?.length) return null;
+  let lo = 0,
+    hi = observations.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (observations[mid][0] <= tick) lo = mid + 1;
+    else hi = mid;
+  }
+  return observations[lo - 1]?.[1] ?? null;
+}
+
+function postplantFeatures(context, tick, elapsed) {
+  const clock = latest(context?.clocks, tick);
+  const movement = latest(context?.movement, tick);
+  const remaining = clock ? clock.fuse - elapsed : null;
+  const margin = clock?.margin;
+  const eta = movement?.best_defuse_eta;
+  return {
+    bomb_seconds_left: remaining ?? -1,
+    defuse_seconds_left:
+      remaining != null && margin != null ? remaining - margin : -1,
+    active_defuse_margin: margin ?? -1,
+    active_defuse_duration: clock?.length ?? -1,
+    nearest_ct_closing_speed: movement?.nearest_closing_speed ?? -1,
+    fastest_defuser_closing_speed: movement?.best_ct_closing_speed ?? -1,
+    new_defuse_margin: remaining != null && eta != null ? remaining - eta : -1,
+    defuse_eta_uses_nav:
+      movement?.routed == null ? -1 : Number(movement.routed),
+  };
+}
+
+function snapshotFeatures(map, players, tick, freezeEnd, plant, rate, context) {
   const features = Object.create(null);
   features['map=' + map] = 1;
   features['phase=' + (plant ? 'bomb_planted' : 'bomb_not_planted')] = 1;
   features.time_since_phase_start = (tick - (plant?.tick ?? freezeEnd)) / rate;
+  Object.assign(
+    features,
+    postplantFeatures(
+      plant ? context : null,
+      tick,
+      features.time_since_phase_start,
+    ),
+  );
   if (plant) features['bombsite=' + plant.site] = 1;
   const located = plant && [plant.x, plant.y, plant.z].every(Number.isFinite);
   features.ct_distance_to_bomb = features.t_distance_to_bomb = -1;
@@ -62,17 +103,42 @@ function ctProbability(model, map, players, tick, freezeEnd, plant, rate) {
     }
   }
 
+  return features;
+}
+
+function predict(model, features, planted) {
+  if (
+    model.uncontested_defuse &&
+    planted &&
+    features.t_dead >= 5 &&
+    !features.t_live_hp &&
+    features.ct_live_hp > 0 &&
+    features.defuse_in_progress &&
+    features.active_defuse_duration > 0 &&
+    features.active_defuse_margin > 0 &&
+    features.bomb_seconds_left > 0
+  )
+    return model.uncontested_defuse.ct_probability;
+
   const inputs = Float32Array.from(model.columns, (key) => features[key] ?? 0);
-  let sum = 0;
+  const logits = model.classes ? [...model.bias] : [model.bias];
   for (const tree of model.trees) {
     let leaf = 0;
     for (let i = 0; i < tree.splits.length; i++) {
       const [column, border] = tree.splits[i];
       if (inputs[column] > Math.fround(border)) leaf |= 1 << i;
     }
-    sum += tree.leaves[leaf];
+    for (let i = 0; i < logits.length; i++) {
+      logits[i] += model.scale * tree.leaves[leaf * logits.length + i];
+    }
   }
-  return 1 / (1 + Math.exp(-(model.scale * sum + model.bias)));
+  if (!model.classes) return 1 / (1 + Math.exp(-logits[0]));
+  const max = Math.max(...logits);
+  const weights = logits.map((logit) => Math.exp(logit - max));
+  const sum = weights.reduce((a, b) => a + b, 0);
+  return Object.fromEntries(
+    model.classes.map((name, i) => [name, weights[i] / sum]),
+  );
 }
 
 function roundScorer(model, map, frames, round, rate) {
@@ -90,54 +156,78 @@ function roundScorer(model, map, frames, round, rate) {
   const plant = round.events.find(
     (e) => e.kind === 'finish_plant' && e.tick >= start,
   );
-  return (index) => {
+  return (index, endModel) => {
     const tick = frames.ticks[index];
+    if (tick == null || tick < start || tick >= end) return null;
     const players = frames.read(index);
     if (!players.length || players.some((p) => p.equipmentValue == null))
       return null;
-    return ctProbability(
-      model,
+    const features = snapshotFeatures(
       map,
       players,
       tick,
       start,
       plant && tick >= plant.tick ? plant : null,
       rate,
+      round.postplant?.[plant?.tick],
     );
+    const planted = plant && tick >= plant.tick;
+    const ct = predict(model, features, planted);
+    return endModel
+      ? { ct, outcomes: predict(endModel, features, planted) }
+      : ct;
   };
 }
 
-export function roundProbabilities(model, map, frames, round, rate) {
+export function roundProbabilities(model, map, frames, round, rate, endModel) {
   const score = roundScorer(model, map, frames, round, rate);
   if (!score) return [];
   const start = round.freeze_end_tick,
     end = round.end_tick;
-  const ticks = new Set([frames.ticks[round.hi]]);
+  const ticks = new Set([end - 1]);
   const step = Math.max(1, Math.round(rate));
-  for (let tick = start; tick <= end; tick += step) ticks.add(tick);
+  for (let tick = start; tick < end; tick += step) ticks.add(tick);
   for (const event of round.events) {
-    if (event.tick >= start && ['kill', 'finish_plant'].includes(event.kind))
+    if (
+      event.tick >= start &&
+      event.tick < end &&
+      ['kill', 'finish_plant'].includes(event.kind)
+    )
       ticks.add(event.tick);
+  }
+  for (const event of round.events) {
+    if (event.kind !== 'finish_plant') continue;
+    for (const [tick] of round.postplant?.[event.tick]?.clocks ?? []) {
+      if (tick >= start && tick < end) ticks.add(tick);
+    }
   }
   const samples = [];
   for (const requested of [...ticks].sort((a, b) => a - b)) {
     const index = frames.lowerBound(requested),
       tick = frames.ticks[index];
-    if (index > round.hi || tick < start || samples.at(-1)?.tick === tick)
+    if (
+      index > round.hi ||
+      tick < start ||
+      tick >= end ||
+      samples.at(-1)?.tick === tick
+    )
       continue;
-    const ct = score(index);
-    if (ct != null) samples.push({ tick, ct });
+    const prediction = score(index, endModel);
+    if (prediction != null)
+      samples.push(
+        endModel ? { tick, ...prediction } : { tick, ct: prediction },
+      );
   }
   return samples;
 }
 
-// Awpy-Python 3.5's attributed WPA, expressed in round-win units. Team-only
+// Awpy-Python 3.6's attributed WPA, expressed in round-win units. Team-only
 // shares have no player owner. The five signed categories include victim losses.
 export const wpaComponents = [
-  'kill_wpa',
   'damage_wpa',
   'flash_wpa',
-  'plant_wpa',
+  'bomb_wpa',
+  'clock_wpa',
   'trade_wpa',
 ];
 
@@ -145,13 +235,15 @@ export function roundWpa(model, map, frames, round, rate) {
   const score = roundScorer(model, map, frames, round, rate);
   if (!score || !round.attacks) return null;
   const { freeze_end_tick: start } = round;
+  const decision = round.decision;
   const attacks = new Map(
     round.attacks
-      .filter(({ tick }) => tick > start)
+      .filter(({ tick }) => tick > start && tick <= round.end_tick)
       .map(({ tick, pairs }) => [tick, pairs]),
   );
   const plant = round.events.find(
-    (e) => e.kind === 'finish_plant' && e.tick > start,
+    (e) =>
+      e.kind === 'finish_plant' && e.tick > start && e.tick < round.end_tick,
   );
   const kills = new Map(
     round.events
@@ -160,6 +252,7 @@ export function roundWpa(model, map, frames, round, rate) {
   );
   const ticks = new Set(attacks.keys());
   if (plant) ticks.add(plant.tick);
+  if (decision) ticks.add(decision.tick);
   const totals = new Map(),
     losses = new Map();
   let scoredTicks = 0;
@@ -170,27 +263,71 @@ export function roundWpa(model, map, frames, round, rate) {
     const row = scopes.get(side);
     row[category] = (row[category] ?? 0) + amount;
   }
+  function snapshot(tick) {
+    const i = frames.lowerBound(tick);
+    return frames.ticks[i] === tick ? i : null;
+  }
+  function roster(tick, alive) {
+    const i = snapshot(tick);
+    const sides = { 2: [], 3: [] };
+    if (i != null)
+      for (const p of frames.read(i)) {
+        if (sides[p.side] && !p.id.startsWith('bot/') && (!alive || p.hp > 0))
+          sides[p.side].push(p.id);
+      }
+    return sides;
+  }
+  function split(ids, side, category, amount) {
+    for (const id of ids) add(id, side, category, amount / ids.length);
+  }
+  let lastScored = start;
   for (const tick of [...ticks].sort((a, b) => a - b)) {
-    const index = frames.lowerBound(tick);
-    if (frames.ticks[index] !== tick || frames.ticks[index - 1] !== tick - 1)
-      continue;
-    const before = score(index - 1),
-      after = score(index);
+    const ending = tick === decision?.tick ? decision.kind : null;
+    const priorIndex = snapshot(ending === 'clock' ? lastScored : tick - 1);
+    if (priorIndex == null) continue;
+    const before = score(priorIndex);
+    const index = snapshot(tick);
+    const after = ending
+      ? Number(round.winner === 3)
+      : index == null
+        ? null
+        : score(index);
     if (before == null || after == null) continue;
     scoredTicks++;
+    lastScored = tick;
     const swing = after - before;
-    if (tick === plant?.tick) {
-      // A plant mixed with any combat assigns both sides' changes to teams.
-      if (!plant.actor_id || plant.mixed_combat) continue;
-      const helpers = Object.entries(plant.support ?? {});
-      const pool = helpers.length ? -swing / 2 : 0;
-      add(plant.actor_id, 2, 'plant_wpa', -swing - pool);
-      const totalWeight = helpers.reduce((sum, [, w]) => sum + w, 0);
-      for (const [id, weight] of helpers)
-        add(id, 2, 'plant_wpa', (pool * weight) / totalWeight);
+    if (ending === 'clock' || ending === 'explosion' || ending === 'defuse') {
+      const sides = roster(
+        ending === 'explosion' ? tick - 1 : tick,
+        ending !== 'defuse',
+      );
+      if (sides[2].length && sides[3].length) {
+        const category = ending === 'clock' ? 'clock_wpa' : 'bomb_wpa';
+        split(sides[3], 3, category, swing);
+        split(sides[2], 2, category, -swing);
+      }
       continue;
     }
-    const pairs = attacks.get(tick);
+    if (tick === plant?.tick) {
+      const cts = roster(tick, false)[3];
+      if (!plant.actor_id || plant.mixed_combat || !cts.length) continue;
+      split(cts, 3, 'bomb_wpa', swing);
+      const helpers = Object.entries(plant.support ?? {});
+      const pool = helpers.length ? -swing / 2 : 0;
+      add(plant.actor_id, 2, 'bomb_wpa', -swing - pool);
+      const totalWeight = helpers.reduce((sum, [, w]) => sum + w, 0);
+      for (const [id, weight] of helpers)
+        add(id, 2, 'bomb_wpa', (pool * weight) / totalWeight);
+      continue;
+    }
+    const contacts = attacks.get(tick) ?? [];
+    const pairs =
+      ending === 'kill'
+        ? contacts.filter(
+            (p) =>
+              p.attacker === decision.attacker && p.victim === decision.victim,
+          )
+        : contacts;
     const gaining = swing > 0 ? 3 : 2;
     const n = pairs.filter((p) => p.side === gaining).length;
     for (const { side, attacker, victim } of pairs) {
@@ -200,7 +337,7 @@ export function roundWpa(model, map, frames, round, rate) {
         kill?.traded_death_tick != null &&
         kill.traded_death_tick >= start &&
         kill.traded_death_tick < tick;
-      const category = traded ? 'trade_wpa' : kill ? 'kill_wpa' : 'damage_wpa';
+      const category = traded ? 'trade_wpa' : 'damage_wpa';
       const share = side === gaining ? Math.abs(swing) / n : 0;
       let remainder = share;
       add(victim, side === 2 ? 3 : 2, category, -share);

@@ -26,7 +26,7 @@ export function matchScoreboard(metadata, rounds, frames) {
     const liveTick =
       round.freeze_end_tick ?? round.start_tick ?? round.end_tick;
     const live = samples[liveTick],
-      end = samples[round.end_tick];
+      end = samples[round.score_tick ?? round.end_tick];
     const frame = Math.min(
       round.hi,
       Math.max(round.lo, frames.lowerBound(liveTick)),

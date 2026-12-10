@@ -65,27 +65,50 @@
         </p>
         <h2>WPA measures changes in round win probability</h2>
         <p>
-          The Standard table and player summary show total Win Probability Added
-          (WPA). Choose <strong>Win Prob.</strong> to see how much came from
-          kills, damage, flash assists, bomb plants, and trades. Match totals,
-          CT, and T work in both views. Each component is signed, and Awpy adds
-          them before rounding.
+          The Standard table and player summary show total Win Probability
+          Added. In <strong>Win Prob.</strong>, choose Match totals, CT, or T to
+          see the five signed contributions. A gain of 10 percentage points is
+          +0.10 WPA. The table adds the components before rounding.
         </p>
+        <dl class="wpa-glossary">
+          <dt>Damage</dt>
+          <dd>
+            Enemy hits and non-trade kills count here. If one hit raises CT’s
+            chance from 40% to 55%, its attacker gains +0.15 and the victim
+            takes −0.15. A deciding enemy kill uses the recorded winner.
+          </dd>
+          <dt>Trades</dt>
+          <dd>
+            A revenge kill within the trade window credits the killer and debits
+            the victim. After flash assists, the traded teammate recovers half
+            the smaller of their original loss and the remaining gain.
+          </dd>
+          <dt>Flash assists</dt>
+          <dd>
+            Players whose flash assisted a kill share 25% of that attacking
+            pair’s gain.
+          </dd>
+          <dt>Bomb</dt>
+          <dd>
+            On a plant, CTs split their side’s change equally. The planter
+            receives the T share. Eligible teammates who helped clear or cover
+            defenders near the site split half with the planter, weighted by the
+            defenders’ walking distance to the bomb. On a defuse, both full
+            rosters split their respective changes, including players who died.
+            On an explosion, only players alive just before the blast share it.
+          </dd>
+          <dt>Clock</dt>
+          <dd>
+            When CT wins on time, each side’s survivors split the change from
+            the last scored event to the observed result. If no event was
+            scored, the baseline is the estimate at freeze end.
+          </dd>
+        </dl>
         <p>
-          The viewer compares CatBoost’s round-win estimate on an event tick
-          with the previous tick. For example, if one nonlethal CT hit moves the
-          estimate from 40% to 55%, the attacker earns +0.15 damage WPA and the
-          victim takes −0.15. A lethal hit goes into kills or trades. A kill’s
-          flash assisters share 25% of its gain. On a trade, the traded teammate
-          recovers half the smaller of their original loss and the remaining
-          gain.
-        </p>
-        <p>
-          A completed plant credits the planter. When teammates helped clear or
-          cover a nearby defender, they share half of the plant credit, weighted
-          by the defender’s walking distance to the bomb. A plant on the same
-          tick as combat assigns the change to the teams. Team-only credit stays
-          outside the player table.
+          CatBoost round-win v2 estimates the chance to win immediately before
+          and after ordinary events. A deciding event uses the recorded result.
+          If combat coincides with a plant, Awpy keeps that change at team
+          level. Team-only shares stay outside the player table.
         </p>
         <h2>Openings, flash assists, and multikills</h2>
         <p>

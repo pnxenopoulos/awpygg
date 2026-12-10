@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 — 2026-12-09
+
+- Playback uses CatBoost round-win v2 with post-plant timing, CT movement and defuse estimates. The win probability tooltip shows all five outcomes from CatBoost round-end v2.
+- Win Prob. now shows Awpy 3.6’s Damage, Trades, Flash assists, Bomb and Clock contributions for the match or either side. The Standard table and player summary use the same total.
+- The graph ends at the last live estimate. A deciding kill, defuse, explosion or clock expiry uses the observed result for WPA.
+
 ## 0.3.0 — 2026-12-08
 
 - The encounter list uses Awpy 3.5’s trade links and return-fire rules. It shows the players, kills, and trades for each fight in a round. Select a fight to see the first contact on the map.
