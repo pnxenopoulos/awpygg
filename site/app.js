@@ -1,6 +1,7 @@
 import {
   Frames,
   roundWindows,
+  playbackWindow,
   reasons,
   prettyMap,
   sideName,
@@ -9,7 +10,7 @@ import {
 import { roundEncounters } from './encounters.js';
 import { matchScoreboard } from './scoreboard.js';
 import { EventTimeline, outcomeIcon, phaseNames } from './timeline.js';
-import { roundProbabilities } from './win-probability.js';
+import { fetchProbabilityModel, roundProbabilities } from './win-probability.js';
 import { matchPlayerStats } from './player-stats.js';
 import { StatsTable, formatPlayerStat, wpaField } from './stats-table.js';
 import { attachTooltip } from './tooltip.js';
@@ -51,7 +52,8 @@ let worker = null,
   playing = false,
   anchorTick = 0,
   anchorTime = 0;
-let roundEffects, matchScore, playerStats;
+let roundEffects, matchScore, playerStats, playback;
+let showFreeze = false;
 const modelRequests = new Map();
 let winModel,
   endModel,
@@ -134,14 +136,10 @@ function observedSites(events) {
 
 function loadProbabilityModel(kind) {
   if (!modelRequests.has(kind)) {
-    const request = fetchFile(
-      './assets/models/catboost-round-' + kind + '-v2.json',
-    )
-      .then((response) => response.json())
-      .catch(() => {
-        modelRequests.delete(kind);
-        return null;
-      });
+    const request = fetchProbabilityModel(kind).catch(() => {
+      modelRequests.delete(kind);
+      return null;
+    });
     modelRequests.set(kind, request);
   }
   return modelRequests.get(kind);
@@ -165,6 +163,7 @@ async function showMatch(meta, buffer, fileName, token) {
   endModel = endings;
   frames = decoded;
   rounds = windows;
+  showFreeze = false;
   selected = null;
   frameIndex = -1;
   mapKey = (meta.map || 'Unknown')
@@ -324,17 +323,12 @@ function chooseRound(index) {
       : '';
   }
   roundEffects = new RoundEffects(metadata.effects, r, rate());
-  const tick = r.freeze_end_tick ?? r.start;
   for (const [n, button] of $('round-list')
     .querySelectorAll('.round-row')
     .entries())
     button.setAttribute('aria-current', String(n === index));
   $('timeline-round').textContent =
     'Round ' + String(r.round_num).padStart(2, '0');
-  $('seek').min = r.start;
-  $('seek').max = r.end_tick;
-  $('duration').textContent = timecode((r.end_tick - r.start) / rate());
-  timeline.setRound(r, roundEffects.bursts, roundEffects.phases, rate());
   winSamples = r.probabilities ??= roundProbabilities(
     winModel,
     mapKey,
@@ -343,17 +337,45 @@ function chooseRound(index) {
     rate(),
     endModel,
   );
-  drawWinPlot();
+  configureTimeline();
   toolButtons.forEach((id) => ($(id).disabled = false));
-  frameIndex = -1;
-  seekTick(tick);
+  renderFrame(playback.liveLo, true);
 }
 
-function plotX(tick) {
-  return (
-    (1000 * (tick - round().start)) /
-    Math.max(1, round().end_tick - round().start)
+function configureTimeline() {
+  const r = round();
+  playback = playbackWindow(r, frames, showFreeze);
+  const expanded = playback.hasFreeze && showFreeze;
+  const toggle = $('toggle-freeze');
+  toggle.hidden = !playback.hasFreeze;
+  toggle.setAttribute('aria-expanded', String(expanded));
+  toggle.textContent = expanded ? 'Hide freeze time' : 'Show freeze time';
+  $('freeze-key').hidden = !expanded;
+  $('seek').min = playback.start;
+  $('seek').max = r.end_tick;
+  $('duration').textContent = timecode((r.end_tick - playback.start) / rate());
+  timeline.setRound(
+    r,
+    roundEffects.bursts,
+    roundEffects.phases,
+    rate(),
+    playback.start,
   );
+  drawWinPlot();
+}
+
+$('toggle-freeze').onclick = () => {
+  showFreeze = !showFreeze;
+  configureTimeline();
+  renderFrame(Math.max(playback.lo, frameIndex), true);
+  if (playing) {
+    anchorTick = currentTick();
+    anchorTime = performance.now();
+  }
+};
+
+function plotX(tick) {
+  return 10 * timeline.percent(tick);
 }
 
 function drawWinPlot() {
@@ -392,7 +414,7 @@ const probabilityDetails = el('div', 'probability-details');
 let displayedSample, displayedNote;
 function updateProbabilityDetails() {
   probabilityDetails.replaceChildren(
-    el('strong', '', 'Round outcomes · CatBoost v2'),
+    el('strong', '', 'Round outcomes · GLM win v1 / CatBoost end v2'),
   );
   if (!displayedSample?.outcomes) {
     probabilityDetails.append(
@@ -463,7 +485,7 @@ function seekOnPlot(event) {
     Math.min(1, (event.clientX - bounds.left) / bounds.width),
   );
   seekTick(
-    Math.round(round().start + fraction * (round().end_tick - round().start)),
+    Math.round(playback.start + fraction * (round().end_tick - playback.start)),
   );
 }
 plot.onpointerdown = (event) => {
@@ -517,8 +539,9 @@ function makePlayer(p) {
     armorValue = el('span');
   armor.append(image(itemUrl('kevlar')), armorValue);
   const helmet = image(itemUrl('helmet'), 'helmet');
+  const carried = el('span', 'carried-weapons');
   const nades = el('span', 'nades');
-  gear.append(money, armor, helmet, nades);
+  gear.append(money, armor, helmet, carried, nades);
   bar.append(fill);
   hp.append(number, bar);
   button.append(name, gun, hp, gear);
@@ -531,6 +554,7 @@ function makePlayer(p) {
     armor,
     armorValue,
     helmet,
+    carried,
     nades,
     weapon: null,
     loadout: null,
@@ -547,6 +571,25 @@ function updateGear(row, p) {
       : p.helmet
         ? 'Helmet equipped'
         : 'No helmet';
+  const primary = p.primary && p.primary !== p.weapon ? p.primary : '';
+  const secondary = p.secondary && p.secondary !== p.weapon ? p.secondary : '';
+  if (row.primary !== primary || row.secondary !== secondary) {
+    row.primary = primary;
+    row.secondary = secondary;
+    row.carried.replaceChildren();
+    const labels = [];
+    for (const [slot, weapon] of [
+      ['Primary', primary],
+      ['Secondary', secondary],
+    ]) {
+      if (!weapon) continue;
+      const icon = image(itemUrl(weapon), slot.toLowerCase());
+      icon.alt = icon.title = slot + ' · ' + itemName(weapon);
+      labels.push(icon.title);
+      row.carried.append(icon);
+    }
+    row.carried.title = labels.join(', ');
+  }
   const key = p.grenades?.join(',') ?? 'unknown';
   if (key === row.loadout) return;
   row.loadout = key;
@@ -654,7 +697,8 @@ function renderRoster(players) {
         ' HP · ' +
         p.armor +
         ' armor · ' +
-        (p.weapon || 'Unarmed') +
+        itemName(p.weapon) +
+        (row.carried.title ? ' · ' + row.carried.title : '') +
         (p.flags & 1 ? ' · C4' : '') +
         (p.flags & 2 ? ' · Defuse kit' : '') +
         ' · ' +
@@ -667,8 +711,8 @@ function renderRoster(players) {
   $('player-count').textContent = players.length;
 }
 
-function renderFrame(index) {
-  if (index === frameIndex) return;
+function renderFrame(index, force = false) {
+  if (index === frameIndex && !force) return;
   frameIndex = index;
   const tick = currentTick(),
     r = round();
@@ -676,12 +720,9 @@ function renderFrame(index) {
   radar.update(currentPlayers, selected, roundEffects.at(tick));
   if (!selected) renderRoster(currentPlayers);
   $('tick').textContent = tick.toLocaleString('en-US');
-  $('elapsed').textContent = timecode((tick - r.start) / rate());
+  $('elapsed').textContent = timecode((tick - playback.start) / rate());
   $('seek').value = tick;
-  $('seek').style.setProperty(
-    '--pct',
-    (100 * (tick - r.start)) / Math.max(1, r.end_tick - r.start) + '%',
-  );
+  $('seek').style.setProperty('--pct', timeline.percent(tick) + '%');
   $('seek').setAttribute(
     'aria-valuetext',
     'Tick ' +
@@ -697,13 +738,13 @@ function renderFrame(index) {
   $('phase').textContent =
     index === r.hi ? outcome(r) : phase ? phaseNames[phase.kind] : 'In play';
   $('phase').dataset.phase = index === r.hi ? 'ended' : (phase?.kind ?? 'live');
-  $('previous').disabled = index <= r.lo;
+  $('previous').disabled = index <= playback.lo;
   $('next').disabled = index >= r.hi;
 }
 
 function frameAt(tick) {
   return Math.max(
-    round().lo,
+    playback.lo,
     Math.min(round().hi, frames.lowerBound(tick + 1) - 1),
   );
 }
@@ -716,7 +757,7 @@ function step(direction) {
   if (!round()) return;
   stopPlayback();
   renderFrame(
-    Math.max(round().lo, Math.min(round().hi, frameIndex + direction)),
+    Math.max(playback.lo, Math.min(round().hi, frameIndex + direction)),
   );
 }
 function setPlayButton() {
@@ -736,7 +777,7 @@ function togglePlayback() {
     stopPlayback();
     return;
   }
-  if (frameIndex === round().hi) renderFrame(round().lo);
+  if (frameIndex === round().hi) renderFrame(playback.lo);
   playing = true;
   setPlayButton();
   anchorTick = currentTick();
@@ -929,7 +970,9 @@ const encounterReasons = {
 function showEncounters() {
   const r = round();
   $('encounter-round').value = roundIndex;
-  const fights = (r.encounters ??= roundEncounters(r, rate()));
+  const scale = $('encounter-scale').value;
+  r.encounters ??= {};
+  const fights = (r.encounters[scale] ??= roundEncounters(r, rate(), scale));
   const message = fights.length
     ? fights.length +
       (fights.length === 1 ? ' encounter' : ' encounters') +
@@ -959,7 +1002,7 @@ function showEncounters() {
     const when = el(
       'span',
       'encounter-time',
-      timecode((fight.start - r.start) / rate()),
+      timecode((fight.start - playback.start) / rate()),
     );
     when.append(el('small', '', 'Tick ' + fight.start.toLocaleString('en-US')));
     const participants = el('span', 'encounter-players');
@@ -995,6 +1038,7 @@ function showEncounters() {
   }
 }
 
+$('encounter-scale').onchange = showEncounters;
 $('encounter-round').onchange = (event) => {
   chooseRound(Number(event.target.value));
   showEncounters();

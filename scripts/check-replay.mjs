@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { formatPlayerStat } from '../site/stats-table.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { roundEncounters } from '../site/encounters.js';
-import { Frames, roundWindows } from '../site/replay.js';
+import { Frames, playbackWindow, roundWindows } from '../site/replay.js';
 import { matchPlayerStats } from '../site/player-stats.js';
 import { matchScoreboard, roundPhases } from '../site/scoreboard.js';
 import { RoundEffects } from '../site/effects.js';
@@ -31,37 +32,27 @@ const frames = new Frames(
 const rounds = roundWindows(meta, frames);
 assert.equal(meta.map, 'de_mirage');
 // Reference boundaries and counts from awpy.encounters.find on the same recording.
-const encounters = rounds.map((r) => roundEncounters(r, meta.rate));
-assert.deepEqual(
-  encounters.map((rows) => rows.length),
-  [3, 3, 7, 5, 6, 7, 7, 5, 10, 7, 12, 8, 7, 3, 7, 7, 7, 5],
+const encounterReference = JSON.parse(
+  await get('scripts/fixtures/mirage/encounters.json'),
 );
-assert.deepEqual(encounters[0].slice(0, 2), [
-  {
-    start: 2624,
-    end: 2968,
-    members: [
-      '76561197978835160',
-      '76561197989744167',
-      '76561198113666193',
-      '76561198304115519',
-      '76561198305036904',
-      '76561198382173659',
-      '76561199149812353',
-    ],
-    kills: 4,
-    trades: 2,
-    reason: 'death',
-  },
-  {
-    start: 2844,
-    end: 2844,
-    members: ['76561197978835160', '76561199001538362'],
-    kills: 1,
-    trades: 0,
-    reason: 'death',
-  },
-]);
+for (const [scale, expected] of Object.entries(encounterReference)) {
+  const actual = rounds.flatMap((r) =>
+    roundEncounters(r, meta.rate, scale).map((f) => [
+      r.round_num,
+      f.start,
+      f.end,
+      f.members,
+      f.kills,
+      f.trades,
+      f.reason,
+    ]),
+  );
+  assert.deepEqual(actual, expected, scale);
+}
+assert.deepEqual(
+  rounds.map((r) => roundEncounters(r, meta.rate)),
+  rounds.map((r) => roundEncounters(r, meta.rate, 'skirmish')),
+);
 const quiet = { freeze_end_tick: 1, end_tick: 200, attacks: [], events: [] };
 assert.deepEqual(roundEncounters(quiet, 64), []);
 const pair = (attacker, victim) => ({ attacker, victim });
@@ -75,6 +66,7 @@ const simultaneous = roundEncounters(
     ],
   },
   64,
+  'exchange',
 );
 assert.deepEqual(
   simultaneous.map(({ start, end, reason }) => [start, end, reason]),
@@ -115,6 +107,50 @@ assert.ok(
 );
 assert.ok(
   frames.ticks.every((tick, i) => i === 0 || tick > frames.ticks[i - 1]),
+);
+
+// Sparse recordings can omit the exact tick that ended freeze time.
+const sparse = { ticks: [20, 28, 32], lowerBound: Frames.prototype.lowerBound };
+const sparseRound = { lo: 0, hi: 2, start: 20, freeze_end_tick: 25 };
+assert.deepEqual(playbackWindow(sparseRound, sparse, false), {
+  start: 28,
+  lo: 1,
+  liveLo: 1,
+  hasFreeze: true,
+});
+assert.deepEqual(playbackWindow(sparseRound, sparse, true), {
+  start: 20,
+  lo: 0,
+  liveLo: 1,
+  hasFreeze: true,
+});
+for (const freezeEnd of [null, 40]) {
+  assert.deepEqual(
+    playbackWindow(
+      { ...sparseRound, freeze_end_tick: freezeEnd },
+      sparse,
+      false,
+    ),
+    {
+      start: 20,
+      lo: 0,
+      liveLo: 0,
+      hasFreeze: false,
+    },
+  );
+}
+assert.deepEqual(
+  playbackWindow(
+    { ...sparseRound, start: 1, freeze_end_tick: 16 },
+    sparse,
+    false,
+  ),
+  {
+    start: 20,
+    lo: 0,
+    liveLo: 0,
+    hasFreeze: false,
+  },
 );
 
 const score = matchScoreboard(meta, rounds, frames);
@@ -181,18 +217,33 @@ const index = frames.lowerBound(18897);
 assert.equal(frames.ticks[index], 18897);
 const player = frames.read(index).find((p) => p.name === 'ZywOo');
 assert.deepEqual(
-  [player.side, player.hp, player.x, player.y, player.weapon],
-  [3, 100, -1178.765869140625, -884.854248046875, 'awp'],
+  [
+    player.side,
+    player.hp,
+    player.x,
+    player.y,
+    player.weapon,
+    player.primary,
+    player.secondary,
+  ],
+  [3, 100, -1178.765869140625, -884.854248046875, 'awp', 'awp', 'usp_silencer'],
 );
-// Native CatBoost predict_proba on the model project's prepare_round_timeline,
-// with the same Awpy revision as the browser. Includes a plant and live defuse.
-const model = JSON.parse(
-  await get('site/assets/models/catboost-round-win-v2.json'),
+const knifeOut = frames
+  .read(frames.lowerBound(17362))
+  .find((p) => p.name === 'ZywOo');
+assert.deepEqual(
+  [knifeOut.weapon, knifeOut.primary, knifeOut.secondary],
+  ['knife_butterfly', 'awp', 'usp_silencer'],
 );
+// Native GLM predictions on Awpy snapshots include normalized outcome reasons and an active defuse.
+const modelBytes = await get('site/assets/models/glm-round-win-v1.json');
+const model = JSON.parse(modelBytes);
 const endModel = JSON.parse(
   await get('site/assets/models/catboost-round-end-v2.json'),
 );
-const reference = JSON.parse(await get('scripts/fixtures/mirage/win-v2.json'));
+const reference = JSON.parse(
+  await get('scripts/fixtures/mirage/win-glm-v1.json'),
+);
 assert.equal(endModel.tag, 'model/catboost-round-end/v2.0.0');
 assert.equal(endModel.sha256, reference.endModelSha256);
 const predictions = new Map();
@@ -206,7 +257,14 @@ for (const r of rounds) {
     endModel,
   );
   assert.ok(live.length > 0 && live.every((p) => p.tick < r.end_tick));
-  for (const p of live) predictions.set(p.tick, p);
+  for (const p of live) {
+    const o = p.outcomes;
+    assert.ok(
+      Math.abs(o.bomb_defusal + o.t_eliminated + o.time_ran_out - p.ct) < 1e-12,
+    );
+    assert.ok(Math.abs(o.bomb_exploded + o.ct_eliminated - (1 - p.ct)) < 1e-12);
+    predictions.set(p.tick, p);
+  }
 }
 for (const {
   tick,
@@ -234,9 +292,11 @@ assert.deepEqual(
 );
 assert.equal(frames.ticks[index + 1], 18898);
 // The native reference includes the defuse transition between regular samples.
-assert.equal(model.tag, 'model/catboost-round-win/v2.0.0');
-assert.equal(model.tag, reference.tag);
-assert.equal(model.sha256, reference.sha256);
+assert.equal(reference.tag, 'model/glm-round-win/v1.0.0');
+assert.equal(
+  createHash('sha256').update(modelBytes).digest('hex'),
+  reference.sha256,
+);
 // The outcome tick is a UI result. Scoring it would clear the defuse flag.
 const delayed = {
   ...meta,
@@ -259,7 +319,7 @@ const corrected = roundProbabilities(
 for (const [tick, expected] of reference.samples) {
   assert.ok(
     Math.abs(corrected.find((s) => s.tick === tick)?.ct - expected) < 1e-12,
-    'v2 CT probability at tick ' + tick,
+    'GLM CT probability at tick ' + tick,
   );
 }
 const attempt = corrected.filter((p) => p.tick >= 95820);
@@ -281,7 +341,7 @@ assert.deepEqual(
   [5, 5],
 );
 const zywoo = table.teams[1].find((row) => row.id === player.id);
-// Awpy-Python 3.6 attributed WPA with the site's CatBoost predictions.
+// Reference shares from Awpy 3.7 wpa_events with the released GLM scorer.
 const expectedWpa = JSON.parse(await get('scripts/fixtures/mirage/wpa.json'));
 for (const row of table.teams.flat()) {
   for (const scope of ['match', 'ct', 't']) {
@@ -393,5 +453,5 @@ assert.ok(!effects.at(19522).firing.has(shooter));
 assert.ok(effects.at(19523).firing.has(shooter));
 assert.ok(!effects.at(19522).firing.has(shooter));
 console.log(
-  'Verified WASM initialization, recorded scores, round phases, tick decoding, equipment and utility playback.',
+  'Verified replay data, GLM round-win predictions, per-player WPA and all three encounter scales.',
 );

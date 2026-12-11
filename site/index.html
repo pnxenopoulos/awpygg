@@ -167,6 +167,15 @@
             ></a
           >
         </nav>
+        <section id="tools" aria-labelledby="tools-heading">
+          <h2 id="tools-heading">Tools</h2>
+          <nav class="guide-links" aria-label="CS2 tools">
+            <a href="./tools/map-drawing/"><strong>Map drawing</strong>
+              <span>Draw on a radar, export a PNG, or share an image link.</span></a>
+            <a href="./tools/win-probability/"><strong>Win probability calculator</strong>
+              <span>Estimate CT and T round-win chances for a scenario you set up.</span></a>
+          </nav>
+        </section>
       </section>
     </main>
     <main id="viewer" hidden>
@@ -404,6 +413,15 @@
                 <option value="2">2×</option>
                 <option value="4">4×</option>
               </select>
+              <button
+                type="button"
+                id="toggle-freeze"
+                aria-expanded="false"
+                aria-controls="win-plot phase-bands events seek"
+                hidden
+              >
+                Show freeze time
+              </button>
             </div>
             <div class="event-legend" aria-label="Timeline key">
               <span
@@ -450,7 +468,9 @@
                 ></i
                 >Smoke</span
               >
-              <span><i class="swatch freeze"></i>Freeze time</span>
+              <span id="freeze-key" hidden
+                ><i class="swatch freeze"></i>Freeze time</span
+              >
               <span><i class="swatch planted"></i>Bomb planted</span>
             </div>
             <span class="tick-readout">TICK <b id="tick">–</b></span>
@@ -548,10 +568,20 @@
       >
         <div class="stats-bar">
           <h2>Round encounters</h2>
-          <label class="encounter-filter"
-            >Round
-            <select id="encounter-round"></select
-          ></label>
+          <div class="stats-controls">
+            <label class="encounter-filter">
+              Scale
+              <select id="encounter-scale">
+                <option value="exchange">Exchanges</option>
+                <option value="skirmish" selected>Skirmishes</option>
+                <option value="episode">Episodes</option>
+              </select>
+            </label>
+            <label class="encounter-filter">
+              Round
+              <select id="encounter-round"></select>
+            </label>
+          </div>
         </div>
         <p id="encounter-count" role="status"></p>
         <ol id="encounter-list"></ol>

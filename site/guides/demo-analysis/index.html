@@ -61,14 +61,17 @@
           <li>
             Step back a few ticks with the left arrow, then press Space to play.
             Watch the players’ positions, their active weapons and the grenades
-            in flight. Scroll over the map to zoom in on the approach.
+            in flight. In the player list, the equipped item appears beside the
+            name. Look just before the grenades for the player's other guns.
+            Scroll over the map to zoom in on the approach.
           </li>
         </ol>
         <p>
-          An encounter starts when one opponent damages or kills another.
-          The contact gap is 1.5 seconds. Players can join or leave an encounter.
-          If a kill ends contact, the killer's next contact within this gap can continue the encounter.
-          Separate encounters can occur at the same time.
+          <strong>Skirmishes</strong> is the default view. It joins exchanges when
+          nearby hits share a player within four seconds. Choose <strong>Exchanges</strong>
+          to see individual fights, or <strong>Episodes</strong> to group nearby
+          skirmishes within eight seconds, even when different players are involved.
+          Nonlethal grenade damage can attach to one nearby fight.
         </p>
         <p>
           A trade occurs when a player kills the opponent who killed a teammate within the previous 5.25 seconds.
@@ -76,23 +79,25 @@
           If an encounter has no kills, the row shows why it ended.
         </p>
         <p>
-          A duel can continue across a gap longer than 1.5 seconds if both opponents keep firing.
+          Exchanges start at an enemy hit or kill. A duel can continue across a gap longer than 1.5 seconds if both opponents keep firing.
           From one hit to the next, each player's longest pause must be 1.5 seconds or less.
           Neither player can make contact with a different opponent between those hits.
         </p>
         <h2>Read the round timeline</h2>
         <p>
+          Each round opens on its first recorded live tick. Select
+          <strong>Show freeze time</strong> to scrub back through the buy phase.
           The slider divides the win probability graph above from the events
           below. The blue area tracks CT win probability and the gold area
           tracks T. Hover or focus a marker to identify the players or grenade.
           Select a marker to seek to that event. The background bands mark
           freeze time and the period after the bomb plant.
         </p>
-        <p>The graph uses CatBoost round-win v2. After the plant it accounts for
-          the bomb timer, active defuse timing, CT movement and estimated time to
+        <p>The graph uses GLM round-win v1, which switches to its post-plant model when the bomb is planted. It then accounts for
+          the bomb timer, progress on a feasible defuse, CT movement and estimated time to
           reach and defuse the bomb. Hover, focus, or tap <strong>Win probability</strong>
-          for the separate round-end v2 estimates of a defuse, explosion, elimination
-          of either side, or time expiry. Predictions stop at the decision and the
+          to see how round-end v2 splits each side’s chance of winning across a defuse,
+          explosion, elimination, or time expiry. Predictions stop at the decision and the
           readout shows who won.</p>
         <figure class="guide-figure">
           <a
@@ -106,8 +111,8 @@
               alt="Round playback with CT and T win probability above the slider and kill, grenade, and bomb markers below it."
           /></a>
           <figcaption>
-            At 1:45 in round 6, the plant marker lines up with the start of the
-            red band. At the plant, the model gives T a 65% chance to win.
+            At 1:25 into live play in round 6, the plant marker lines up with the start of the
+            red band. At the plant, the model gives T a 77% chance to win.
           </figcaption>
         </figure>
         <h2>Review a retake</h2>

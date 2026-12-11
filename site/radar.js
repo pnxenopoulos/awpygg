@@ -46,7 +46,7 @@ function placeLabel(x, y, width, height, occupied, w, h) {
 }
 
 // Fit the visible overview, excluding the transparent border shipped with many radars.
-function imageBounds(img) {
+export function imageBounds(img) {
   const thumb = document.createElement('canvas');
   const n = 128;
   thumb.width = n;

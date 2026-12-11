@@ -723,7 +723,8 @@ h1 {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: 7px;
+  flex-wrap: wrap;
+  gap: 2px 5px;
   min-width: 0;
   min-height: 16px;
   color: #c1c8d0;
@@ -752,8 +753,19 @@ h1 {
 .gear .absent {
   opacity: 0.28;
 }
-.nades {
+.carried-weapons {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin-left: auto;
+}
+.gear .primary {
+  width: 30px;
+}
+.gear .secondary {
+  width: 19px;
+}
+.nades {
   gap: 4px;
 }
 .nade b {
@@ -1166,6 +1178,20 @@ select {
 }
 #speed {
   margin-left: 8px;
+}
+#toggle-freeze {
+  margin-left: 5px;
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+#toggle-freeze:hover,
+#toggle-freeze[aria-expanded='true'] {
+  color: var(--text);
+  border-color: #64819c;
 }
 .event-legend {
   gap: 12px;
@@ -2462,4 +2488,14 @@ dialog::backdrop {
 }
 .wpa-glossary dd {
   margin-left: 0;
+}
+
+#tools {
+  margin-top: 30px;
+}
+#tools h2 {
+  font: 600 1.65rem var(--display);
+}
+#tools .guide-links {
+  margin-top: 8px;
 }

@@ -19,6 +19,17 @@ const outcomes = new Set([
 ]);
 const missingCoordinate = -2147483648;
 
+export async function fetchProbabilityModel(kind) {
+  const assets = {
+    win: 'glm-round-win-v1.json',
+    end: 'catboost-round-end-v2.json',
+  };
+  const url = new URL('./assets/models/' + assets[kind], import.meta.url);
+  const response = await fetch(url);
+  if (!response.ok) throw Error('Could not load the round-' + kind + ' model.');
+  return response.json();
+}
+
 // Model a snapshot using the last observations available at this tick.
 function latest(observations, tick) {
   if (!observations?.length) return null;
@@ -39,20 +50,29 @@ function postplantFeatures(context, tick, elapsed) {
   const margin = clock?.margin;
   const eta = movement?.best_defuse_eta;
   return {
-    bomb_seconds_left: remaining ?? -1,
+    bomb_seconds_left: remaining,
     defuse_seconds_left:
-      remaining != null && margin != null ? remaining - margin : -1,
-    active_defuse_margin: margin ?? -1,
-    active_defuse_duration: clock?.length ?? -1,
-    nearest_ct_closing_speed: movement?.nearest_closing_speed ?? -1,
-    fastest_defuser_closing_speed: movement?.best_ct_closing_speed ?? -1,
-    new_defuse_margin: remaining != null && eta != null ? remaining - eta : -1,
+      remaining != null && margin != null ? remaining - margin : null,
+    active_defuse_margin: margin ?? null,
+    active_defuse_duration: clock?.length ?? null,
+    nearest_ct_closing_speed: movement?.nearest_closing_speed ?? null,
+    fastest_defuser_closing_speed: movement?.best_ct_closing_speed ?? null,
+    new_defuse_margin:
+      remaining != null && eta != null ? remaining - eta : null,
     defuse_eta_uses_nav:
-      movement?.routed == null ? -1 : Number(movement.routed),
+      movement?.routed == null ? null : Number(movement.routed),
   };
 }
 
-function snapshotFeatures(map, players, tick, freezeEnd, plant, rate, context) {
+export function snapshotFeatures(
+  map,
+  players,
+  tick,
+  freezeEnd,
+  plant,
+  rate,
+  context,
+) {
   const features = Object.create(null);
   features['map=' + map] = 1;
   features['phase=' + (plant ? 'bomb_planted' : 'bomb_not_planted')] = 1;
@@ -67,7 +87,7 @@ function snapshotFeatures(map, players, tick, freezeEnd, plant, rate, context) {
   );
   if (plant) features['bombsite=' + plant.site] = 1;
   const located = plant && [plant.x, plant.y, plant.z].every(Number.isFinite);
-  features.ct_distance_to_bomb = features.t_distance_to_bomb = -1;
+  features.ct_distance_to_bomb = features.t_distance_to_bomb = null;
   function add(key, value = 1) {
     features[key] = (features[key] ?? 0) + value;
   }
@@ -98,7 +118,7 @@ function snapshotFeatures(map, players, tick, freezeEnd, plant, rate, context) {
     if (located && ![p.x, p.y, p.z].includes(missingCoordinate)) {
       const key = side + 'distance_to_bomb';
       const distance = Math.hypot(p.x - plant.x, p.y - plant.y, p.z - plant.z);
-      if (features[key] < 0 || distance < features[key])
+      if (features[key] == null || distance < features[key])
         features[key] = distance;
     }
   }
@@ -106,12 +126,13 @@ function snapshotFeatures(map, players, tick, freezeEnd, plant, rate, context) {
   return features;
 }
 
-function predict(model, features, planted) {
+export function predictRoundWin(model, features, planted) {
+  const allTsEliminated =
+    features.t_dead >= 5 && (features.t_live_hp ?? 0) === 0;
   if (
     model.uncontested_defuse &&
     planted &&
-    features.t_dead >= 5 &&
-    !features.t_live_hp &&
+    allTsEliminated &&
     features.ct_live_hp > 0 &&
     features.defuse_in_progress &&
     features.active_defuse_duration > 0 &&
@@ -120,8 +141,49 @@ function predict(model, features, planted) {
   )
     return model.uncontested_defuse.ct_probability;
 
-  const inputs = Float32Array.from(model.columns, (key) => features[key] ?? 0);
-  const logits = model.classes ? [...model.bias] : [model.bias];
+  const fit = model.phases[planted ? 'bomb_planted' : 'bomb_not_planted'];
+  const kits = features.ct_defuse_kits ?? 0;
+  const left = features.defuse_seconds_left;
+  const duration = features.active_defuse_duration;
+  const margin = features.active_defuse_margin;
+  const fuse = features.bomb_seconds_left;
+  const feasible =
+    features.defuse_in_progress &&
+    [duration, left, fuse, margin].every(Number.isFinite) &&
+    margin > 0 &&
+    left > 0 &&
+    left <= duration &&
+    left < fuse;
+  const values = {
+    ...features,
+    ct_any_defuse_kit: Number(kits > 0),
+    ct_additional_defuse_kits: Math.max(0, kits - 1),
+    all_ts_eliminated: Number(allTsEliminated),
+    feasible_defuse_fraction_completed: feasible ? 1 - left / duration : 0,
+  };
+  let logit = fit.intercept;
+  for (const [term, coefficient] of Object.entries(fit.coefficients)) {
+    let value = values[term];
+    if (term.startsWith('missing:')) {
+      const observed = values[term.slice('missing:'.length)];
+      value = Number(observed == null || Number.isNaN(observed));
+    } else if (
+      fit.impute?.[term] != null &&
+      (!Number.isFinite(value) || value < 0)
+    ) {
+      value = fit.impute[term];
+    }
+    logit += coefficient * (value == null || Number.isNaN(value) ? 0 : value);
+  }
+  return 1 / (1 + Math.exp(-logit));
+}
+
+// The round-end CatBoost release encodes missing observations as -1 and absent counts as zero.
+function predictRoundEnd(model, features) {
+  const inputs = Float32Array.from(model.columns, (key) =>
+    features[key] === null ? -1 : (features[key] ?? 0),
+  );
+  const logits = [...model.bias];
   for (const tree of model.trees) {
     let leaf = 0;
     for (let i = 0; i < tree.splits.length; i++) {
@@ -132,13 +194,24 @@ function predict(model, features, planted) {
       logits[i] += model.scale * tree.leaves[leaf * logits.length + i];
     }
   }
-  if (!model.classes) return 1 / (1 + Math.exp(-logits[0]));
   const max = Math.max(...logits);
   const weights = logits.map((logit) => Math.exp(logit - max));
   const sum = weights.reduce((a, b) => a + b, 0);
   return Object.fromEntries(
     model.classes.map((name, i) => [name, weights[i] / sum]),
   );
+}
+
+// Preserve the round-end model's mix of reasons within each winning side.
+function roundOutcomes(raw, ct) {
+  for (const [probability, reasons] of [
+    [ct, ['bomb_defusal', 't_eliminated', 'time_ran_out']],
+    [1 - ct, ['bomb_exploded', 'ct_eliminated']],
+  ]) {
+    const sum = reasons.reduce((total, key) => total + raw[key], 0);
+    for (const key of reasons) raw[key] = (raw[key] / sum) * probability;
+  }
+  return raw;
 }
 
 function roundScorer(model, map, frames, round, rate) {
@@ -172,9 +245,12 @@ function roundScorer(model, map, frames, round, rate) {
       round.postplant?.[plant?.tick],
     );
     const planted = plant && tick >= plant.tick;
-    const ct = predict(model, features, planted);
+    const ct = predictRoundWin(model, features, planted);
     return endModel
-      ? { ct, outcomes: predict(endModel, features, planted) }
+      ? {
+          ct,
+          outcomes: roundOutcomes(predictRoundEnd(endModel, features), ct),
+        }
       : ct;
   };
 }
@@ -221,7 +297,7 @@ export function roundProbabilities(model, map, frames, round, rate, endModel) {
   return samples;
 }
 
-// Awpy-Python 3.6's attributed WPA, expressed in round-win units. Team-only
+// Awpy-Python 3.7's attributed WPA, expressed in round-win units. Team-only
 // shares have no player owner. The five signed categories include victim losses.
 export const wpaComponents = [
   'damage_wpa',
@@ -239,7 +315,13 @@ export function roundWpa(model, map, frames, round, rate) {
   const attacks = new Map(
     round.attacks
       .filter(({ tick }) => tick > start && tick <= round.end_tick)
-      .map(({ tick, pairs }) => [tick, pairs]),
+      .map(({ tick, pairs }) => {
+        // A lethal hit can appear in both Awpy datasets. Award its swing once.
+        const unique = new Map(
+          pairs.map((p) => [p.attacker + '/' + p.victim, p]),
+        );
+        return [tick, [...unique.values()]];
+      }),
   );
   const plant = round.events.find(
     (e) =>

@@ -1,19 +1,26 @@
 use awpy::datasets::{EventDatasets, TRADE_SECONDS, trade_flags};
 use awpy::{Round, stats::player_stats_at_tickrate};
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-#[derive(Eq, PartialEq, Ord, PartialOrd, Serialize)]
+#[derive(Serialize)]
 pub struct Attack {
     attacker: String,
     victim: String,
     side: u8,
+    position: Option<[f32; 3]>,
+    utility_only: bool,
 }
 
-// A lethal hit can appear in both Awpy datasets. WPA counts the pair once.
-pub fn attack_ticks(events: &EventDatasets) -> BTreeMap<i32, BTreeSet<Attack>> {
-    let mut ticks = BTreeMap::<i32, BTreeSet<Attack>>::new();
-    let mut record = |tick, attacker: Option<u64>, victim: Option<u64>, a_side, v_side| {
+pub fn attack_ticks(events: &EventDatasets) -> BTreeMap<i32, Vec<Attack>> {
+    let mut ticks = BTreeMap::<i32, Vec<Attack>>::new();
+    let mut record = |tick,
+                      attacker: Option<u64>,
+                      victim: Option<u64>,
+                      a_side,
+                      v_side,
+                      [x, y, z]: [Option<f32>; 3],
+                      utility_only| {
         let side = match (a_side, v_side) {
             (Some("terrorist"), Some("counter-terrorist")) => 2,
             (Some("counter-terrorist"), Some("terrorist")) => 3,
@@ -24,20 +31,38 @@ pub fn attack_ticks(events: &EventDatasets) -> BTreeMap<i32, BTreeSet<Attack>> {
             && v != 0
             && a != v
         {
-            ticks.entry(tick).or_default().insert(Attack {
+            ticks.entry(tick).or_default().push(Attack {
                 attacker: a.to_string(),
                 victim: v.to_string(),
                 side,
+                position: match (x, y, z) {
+                    (Some(x), Some(y), Some(z)) => Some([x, y, z]),
+                    _ => None,
+                },
+                utility_only,
             });
         }
     };
     for d in &events.damages {
+        let weapon = d.weapon.strip_prefix("weapon_").unwrap_or(&d.weapon);
+        let utility = matches!(
+            weapon.strip_suffix("_off").unwrap_or(weapon),
+            "hegrenade"
+                | "inferno"
+                | "incgrenade"
+                | "molotov"
+                | "flashbang"
+                | "smokegrenade"
+                | "decoy"
+        );
         record(
             d.tick,
             d.attacker_steamid,
             d.victim_steamid,
             d.attacker_side.as_deref(),
             d.victim_side.as_deref(),
+            [d.victim_x, d.victim_y, d.victim_z],
+            utility,
         );
     }
     for k in &events.kills {
@@ -47,6 +72,8 @@ pub fn attack_ticks(events: &EventDatasets) -> BTreeMap<i32, BTreeSet<Attack>> {
             k.victim_steamid,
             k.attacker_side.as_deref(),
             k.victim_side.as_deref(),
+            [k.victim_x, k.victim_y, k.victim_z],
+            false,
         );
     }
     ticks

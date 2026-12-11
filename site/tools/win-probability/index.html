@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0f1218" />
+    <title>CS2 Win Probability Calculator · awpy.gg</title>
+    <meta
+      name="description"
+      content="Estimate CT and T round-win probabilities using the Awpy viewer’s GLM round-win v1 model. Change the map, clock, bomb state and team equipment."
+    />
+    <link rel="canonical" href="https://awpy.gg/tools/win-probability/" />
+    <link rel="icon" href="../../assets/awpy.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../../style.css" />
+    <link rel="stylesheet" href="../tools.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="nav-inner">
+        <a class="brand" href="../../" aria-label="awpy.gg home"
+          ><img src="../../assets/awpy.svg" alt="" /><span
+            >awpy<span class="gg">.gg</span></span
+          ></a
+        >
+        <a class="guide-link guide-home" href="../../#tools">All tools</a>
+      </div>
+    </header>
+
+    <main class="tool-page calculator">
+      <header class="tool-title">
+        <h1>Win probability calculator</h1>
+        <p>Set up a round to estimate each side’s chance of winning.</p>
+      </header>
+      <div class="calculator-layout">
+        <form id="scenario" autocomplete="off">
+          <section class="tool-card round-fields">
+            <h2>Round state</h2>
+            <div class="round-setup">
+              <fieldset class="map-field">
+                <legend>Map</legend>
+                <div id="map-options" class="map-options"></div>
+              </fieldset>
+              <div class="phase-controls">
+                <fieldset class="segmented bomb-state">
+                  <legend>Bomb state</legend>
+                  <label>
+                    <input type="radio" name="round-phase" value="live" checked />
+                    <span>
+                      <img src="../../assets/game/equipment/c4.svg" width="20" height="20" alt="" />
+                      Not planted
+                    </span>
+                  </label>
+                  <label>
+                    <input type="radio" name="round-phase" value="planted" />
+                    <span>
+                      <img src="../../assets/game/equipment/planted_c4.svg" width="20" height="20" alt="" />
+                      Planted
+                    </span>
+                  </label>
+                </fieldset>
+                <div class="phase-clock">
+                  <label for="seconds" id="clock-label">Round time left</label>
+                  <span id="clock-current" aria-hidden="true">1:30</span>
+                  <input id="seconds" type="range" min="1" max="115" step="1" value="90" />
+                  <span class="clock-limits" aria-hidden="true">
+                    <span>0:01</span><span id="clock-max">1:55</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+            <fieldset id="planted-fields" aria-label="Bomb details" hidden disabled>
+              <label
+                >Bombsite<select id="site">
+                  <option>A</option>
+                  <option>B</option>
+                </select></label
+              >
+              <label
+                >Defusing player<select id="defuse">
+                  <option value="">No active defuse</option>
+                </select></label
+              >
+              <label id="defuse-field" hidden
+                >Defuse time left (s)<input
+                  id="defuse-left"
+                  type="number"
+                  min="0.1"
+                  max="10"
+                  step="0.1"
+                  value="5"
+                  required
+              /></label>
+            </fieldset>
+          </section>
+          <p class="roster-hint hint">
+            Set HP to 0 to mark a player dead. Click a grenade to cycle its count.
+            Either side can equip a picked-up weapon.
+          </p>
+          <div id="teams"></div>
+        </form>
+        <aside class="tool-card estimate" aria-labelledby="estimate-title">
+          <h2 id="estimate-title">Round win probability</h2>
+          <div id="prediction" aria-live="polite" aria-atomic="true">
+            <p class="scenario-caption" id="caption"></p>
+            <div class="prob-values">
+              <div class="ct">
+                <span>CT</span><strong id="ct-chance">—</strong>
+              </div>
+              <div class="t">
+                <span>T</span><strong id="t-chance">—</strong>
+              </div>
+            </div>
+            <div class="prob-bar" aria-hidden="true" hidden><i></i></div>
+            <p id="message" class="tool-status">Loading model…</p>
+          </div>
+          <div class="model-note">
+            <strong>GLM round-win v1</strong>
+            <p>
+              The model uses separate fits before and after the plant. Both use the surviving players’ HP, armor and loadouts.
+              Equipment value uses the purchase prices of their carried items.
+              Bomb distances and movement are unknown.
+            </p>
+          </div>
+        </aside>
+      </div>
+    </main>
+    <dialog id="weapon-picker" aria-labelledby="weapon-title">
+      <div class="dialog-head">
+        <h2 id="weapon-title">Choose a weapon</h2>
+        <button type="button" class="weapon-close" aria-label="Close weapon picker">×</button>
+      </div>
+      <div class="weapon-options"></div>
+    </dialog>
+  </body>
+</html>

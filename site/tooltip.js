@@ -14,6 +14,8 @@ function leave() {
 }
 export function attachTooltip(trigger, content) {
   function show() {
+    const body = typeof content === 'function' ? content() : content;
+    if (!body) return;
     if (!bubble) {
       bubble = document.createElement('div');
       bubble.className = 'viewer-tooltip';
@@ -40,7 +42,7 @@ export function attachTooltip(trigger, content) {
     }
     hideTooltip();
     owner = trigger;
-    bubble.replaceChildren(typeof content === 'string' ? content : content());
+    bubble.replaceChildren(body);
     bubble.hidden = false;
     trigger.setAttribute('aria-describedby', bubble.id);
     const rect = trigger.getBoundingClientRect();
@@ -59,4 +61,5 @@ export function attachTooltip(trigger, content) {
   trigger.addEventListener('focus', show);
   trigger.addEventListener('blur', hideTooltip);
   trigger.addEventListener('click', show);
+  return show;
 }

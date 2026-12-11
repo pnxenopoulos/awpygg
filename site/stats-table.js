@@ -3,7 +3,7 @@ import { attachTooltip } from './tooltip.js';
 export const wpaField = [
   'wpa',
   'WPA',
-  'Win Probability Added. Sum the player’s signed damage, trade, flash assist, bomb, and clock contributions across the selected rounds. A 10 percentage-point gain is +0.10 WPA.',
+  'Win Probability Added. The viewer uses GLM round-win v1 to measure the change credited to each player. The total sums their signed damage, trade, flash assist, bomb, and clock contributions across the selected rounds. A 10 percentage-point gain is +0.10 WPA.',
 ];
 const columns = [
   ['name', 'Player'],

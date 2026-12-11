@@ -28,3 +28,5 @@ python3 scripts/extract_assets.py \
   --pak "/path/to/Counter-Strike Global Offensive/game/csgo/pak01_dir.vpk" \
   --awpy-data /path/to/awpy-data/.work/dist
 ```
+
+The scenario calculator’s CS2 purchase prices are from Valve’s `scripts/weapons.vdata` at [SteamTracking revision 02649c8](https://github.com/SteamTracking/GameTracking-CS2/blob/02649c8c6f7520efc20baa3c4fb4588cf8668e60/game/csgo/pak01_dir/scripts/weapons.vdata). The calculator sums the carried weapons, grenades, vest, helmet upgrade and CT defuse kit for each living player.

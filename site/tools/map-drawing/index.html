@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0f1218" />
+    <title>CS2 Map Drawing · awpy.gg</title>
+    <meta
+      name="description"
+      content="Draw routes and mark positions on a CS2 radar. Export a PNG or share a link to the finished map."
+    />
+    <link rel="canonical" href="https://awpy.gg/tools/map-drawing/" />
+    <link rel="icon" href="../../assets/awpy.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../../style.css" />
+    <link rel="stylesheet" href="../tools.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="nav-inner">
+        <a class="brand" href="../../" aria-label="awpy.gg home"
+          ><img src="../../assets/awpy.svg" alt="" /><span
+            >awpy<span class="gg">.gg</span></span
+          ></a
+        >
+        <a class="guide-link guide-home" href="../../#tools">All tools</a>
+      </div>
+    </header>
+
+    <main class="tool-page">
+      <header class="tool-title">
+        <h1 id="title">Map drawing</h1>
+        <p id="intro">
+          Draw routes and mark positions on a Counter-Strike 2 radar.
+        </p>
+      </header>
+      <div class="drawing-layout">
+        <section class="tool-card drawing-maps" id="drawing-maps" aria-labelledby="map-title">
+          <h2 id="map-title">Map</h2>
+          <div class="map-options" id="map-options" role="radiogroup" aria-labelledby="map-title"></div>
+          <label id="floor-field" hidden>Floor
+            <select id="floor">
+              <option value="upper">Upper</option>
+              <option value="lower">Lower</option>
+            </select>
+          </label>
+        </section>
+        <section class="map-board" aria-label="Tactical map">
+          <div class="board-heading">
+            <strong id="board-name">Mirage</strong>
+            <span id="board-floor"></span>
+          </div>
+          <div class="board-stage">
+            <canvas
+              id="board-canvas"
+              tabindex="0"
+              width="1024"
+              height="1024"
+              aria-label="Drawing canvas. Drag to draw or move markers. With a marker selected, press Enter to place it at the center, then use the arrow keys to move it."
+            ></canvas>
+            <img id="shared-image" alt="" width="1024" height="1024" hidden />
+          </div>
+          <fieldset id="markers" class="marker-tray">
+            <legend>Map markers</legend>
+            <div id="marker-palette"></div>
+            <p class="hint">
+              Drag an icon onto the map, or select it and tap to place. Drag a
+              placed icon to move it.
+            </p>
+          </fieldset>
+        </section>
+        <aside class="board-tools tool-card">
+          <div id="editor">
+            <div class="settings-block">
+              <h2>Drawing</h2>
+              <fieldset class="segmented">
+                <legend class="visually-hidden">Drawing tool</legend>
+                <label
+                  ><input type="radio" name="tool" value="pen" checked /><span
+                    >Pen</span
+                  ></label
+                >
+                <label
+                  ><input type="radio" name="tool" value="arrow" /><span
+                    >Arrow</span
+                  ></label
+                >
+                <label
+                  ><input type="radio" name="tool" value="circle" /><span
+                    >Circle</span
+                  ></label
+                >
+              </fieldset>
+              <fieldset class="grenade-paths">
+                <legend>Grenade paths</legend>
+                <div id="path-tools"></div>
+                <p class="hint">Choose a grenade, then drag from the throw to its landing spot.</p>
+              </fieldset>
+              <fieldset class="ink" id="ink">
+                <legend>Ink color</legend>
+                <div id="colors"></div>
+              </fieldset>
+              <label
+                >Line width<select id="width">
+                  <option value="0">Fine</option>
+                  <option value="1" selected>Medium</option>
+                  <option value="2">Bold</option>
+                </select></label
+              >
+              <div class="paired">
+                <button type="button" id="undo" disabled>Undo</button
+                ><button type="button" id="redo" disabled>Redo</button>
+              </div>
+            </div>
+          </div>
+          <div class="settings-block output-actions">
+            <h2 id="export-heading">Export &amp; share</h2>
+            <button class="gold" type="button" id="download" disabled>
+              Download PNG
+            </button>
+            <button class="secondary-action" type="button" id="share" disabled>
+              Copy image link
+            </button>
+            <label id="manual-copy" hidden
+              >Image link<input id="link" type="url" readonly
+            /></label>
+            <a id="edit" class="secondary-action" href="./" hidden
+              >Edit a copy</a
+            >
+            <p id="share-note" class="hint">
+              The link opens an image view. The drawing is stored in the link.
+            </p>
+          </div>
+          <p id="status" class="tool-status" role="status">Loading map…</p>
+          <a id="restart" href="./" hidden>Start a new drawing</a>
+        </aside>
+      </div>
+    </main>
+  </body>
+</html>

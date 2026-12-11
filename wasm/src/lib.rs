@@ -19,7 +19,7 @@ fn report_progress(_: &str, _: i32) {}
 
 use awpy::{EventDatasetSelection, Parser, PlayerState};
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -144,7 +144,7 @@ impl Demo {
             postplant: BTreeMap<i32, postplant::PlantState>,
             clans: HashMap<String, &'a String>,
             events: Vec<serde_json::Value>,
-            attack_ticks: BTreeMap<i32, BTreeSet<player_stats::Attack>>,
+            attack_ticks: BTreeMap<i32, Vec<player_stats::Attack>>,
             round_stats: Vec<BTreeMap<u64, player_stats::RoundPlayer>>,
             effects: effects::Effects,
             scoreboard: scoreboard::Scoreboard,
@@ -158,7 +158,7 @@ impl Demo {
         )
         .map_err(|e| e.to_string())?;
         serde_json::to_string(&ReplayIndex {
-            version: 11,
+            version: 12,
             postplant: postplant::collect(&self.parser, rounds, &data.bomb, nav)?,
             map: header.map_name,
             rate: interval.recip(),
@@ -221,7 +221,7 @@ impl Chunk {
     fn finish(mut self, out: &mut Vec<u8>) -> Result<(), String> {
         self.close_tick();
         let dict = serde_json::to_vec(
-            &serde_json::json!({"rowBytes":34,"players":self.players,"weapons":self.weapons}),
+            &serde_json::json!({"rowBytes":36,"players":self.players,"weapons":self.weapons}),
         )
         .map_err(|e| e.to_string())?;
         out.extend((dict.len() as u32).to_le_bytes());
@@ -315,6 +315,8 @@ impl Extend<PlayerState> for Chunk {
             self.bytes.extend(primary.to_le_bytes());
             self.bytes
                 .extend((s.equipment_value.clamp(0, 65535) as u16).to_le_bytes());
+            self.bytes
+                .extend(weapon_id(s.secondary_weapon.unwrap_or("")).to_le_bytes());
             self.count += 1;
         }
     }

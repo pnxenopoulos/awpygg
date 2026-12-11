@@ -117,17 +117,20 @@ export class EventTimeline {
     this.observer.observe(track);
   }
 
-  setRound(round, bursts, phases, rate) {
+  setRound(round, bursts, phases, rate, start) {
     this.round = round;
     this.rate = rate;
-    this.events = roundEvents(round, bursts);
+    this.start = start;
+    this.events = roundEvents(round, bursts).filter((e) => e.tick >= start);
     this.bands.replaceChildren();
     for (const phase of phases) {
+      const left = Math.max(phase.start, start);
+      if (phase.end <= left) continue;
       const band = document.createElement('span');
       band.className = 'phase-band ' + phase.kind;
-      band.style.left = this.percent(phase.start) + '%';
+      band.style.left = this.percent(left) + '%';
       band.style.width =
-        this.percent(phase.end) - this.percent(phase.start) + '%';
+        this.percent(phase.end) - this.percent(left) + '%';
       band.title = phaseNames[phase.kind];
       this.bands.append(band);
     }
@@ -136,8 +139,8 @@ export class EventTimeline {
   }
 
   percent(tick) {
-    const { start, end_tick } = this.round;
-    return (100 * (tick - start)) / Math.max(1, end_tick - start);
+    const duration = Math.max(1, this.round.end_tick - this.start);
+    return (100 * (tick - this.start)) / duration;
   }
 
   describe(event) {
@@ -145,7 +148,7 @@ export class EventTimeline {
     line.className = 'event-description';
     const time = document.createElement('small');
     time.textContent =
-      timecode((event.tick - this.round.start) / this.rate) +
+      timecode((event.tick - this.start) / this.rate) +
       (event.phase ? ' · ' + event.phase : '') +
       ' · ';
     line.append(time);

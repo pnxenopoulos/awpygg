@@ -1,6 +1,6 @@
 {
-  "tag": "model/catboost-round-win/v2.0.0",
-  "sha256": "2b98bb83fed5bd5482ca9a1c4d3f2f304baa8471088726aeb8f381293d19fd15",
+  "tag": "model/glm-round-win/v1.0.0",
+  "sha256": "2e5aba7492b88c151551b05da75991b807c7d919a41615ec368deb7595a6c372",
   "postplant": {
     "94753": {
       "clocks": [
@@ -64,11 +64,11 @@
   "samples": [
     [
       94753,
-      0.47512394632386395
+      0.22503618470610184
     ],
     [
       95768,
-      0.8939790488585233
+      0.851616137821936
     ],
     [
       95820,
@@ -87,48 +87,48 @@
   "nativePredictions": [
     {
       "tick": 1274,
-      "ct_win_probability": 0.36202186449625057,
-      "bomb_defusal": 0.12439826648030881,
-      "bomb_exploded": 0.16941928729647443,
-      "ct_eliminated": 0.3528576121785516,
-      "t_eliminated": 0.34479234674662895,
-      "time_ran_out": 0.008532487298036259
+      "ct_win_probability": 0.3974251977516281,
+      "bomb_defusal": 0.10348883192285974,
+      "bomb_exploded": 0.19546679863181424,
+      "ct_eliminated": 0.40710800361655775,
+      "t_eliminated": 0.2868380583615161,
+      "time_ran_out": 0.0070983074672522385
     },
     {
       "tick": 13141,
-      "ct_win_probability": 0.9395939317556052,
-      "bomb_defusal": 0.07043857733188215,
-      "bomb_exploded": 0.025053808026861597,
-      "ct_eliminated": 0.030644437037518412,
-      "t_eliminated": 0.8636012423903918,
-      "time_ran_out": 0.010261935213346006
+      "ct_win_probability": 0.9036696034369366,
+      "bomb_defusal": 0.06740769135656603,
+      "bomb_exploded": 0.04333068770574026,
+      "ct_eliminated": 0.052999708857323156,
+      "t_eliminated": 0.8264415354091738,
+      "time_ran_out": 0.009820376671196758
     },
     {
       "tick": 94753,
-      "ct_win_probability": 0.47512394632386395,
-      "bomb_defusal": 0.25564433515058765,
-      "bomb_exploded": 0.13548004143128647,
-      "ct_eliminated": 0.6040931879713789,
-      "t_eliminated": 0.0034686412206168856,
-      "time_ran_out": 0.0013137942261299844
+      "ct_win_probability": 0.22503618470610184,
+      "bomb_defusal": 0.22090365630254855,
+      "bomb_exploded": 0.14196312904479338,
+      "ct_eliminated": 0.6330006862491048,
+      "t_eliminated": 0.002997271688358175,
+      "time_ran_out": 0.0011352567151950979
     },
     {
       "tick": 95832,
       "ct_win_probability": 0.9958333333333333,
-      "bomb_defusal": 0.9410607052606378,
-      "bomb_exploded": 0.025395628469375275,
-      "ct_eliminated": 0.030836562197970915,
-      "t_eliminated": 0.002202581409839749,
-      "time_ran_out": 0.0005045226621765303
+      "bomb_defusal": 0.9929768844853668,
+      "bomb_exploded": 0.0018817534470312398,
+      "ct_eliminated": 0.002284913219635412,
+      "t_eliminated": 0.0023240928177553797,
+      "time_ran_out": 0.0005323560302112095
     },
     {
       "tick": 145882,
-      "ct_win_probability": 0.0015792491929373929,
-      "bomb_defusal": 0.0077338461987798614,
-      "bomb_exploded": 0.5825275451332482,
-      "ct_eliminated": 0.4076576295681868,
-      "t_eliminated": 0.001568841130081503,
-      "time_ran_out": 0.0005121379697036999
+      "ct_win_probability": 0.0002952196483288624,
+      "bomb_defusal": 0.00023262598014527094,
+      "bomb_exploded": 0.5881279445855433,
+      "ct_eliminated": 0.4115768357661278,
+      "t_eliminated": 4.718909533460872e-05,
+      "time_ran_out": 1.5404572848982697e-05
     }
   ]
 }

@@ -25,6 +25,23 @@ const names = {
   ssg08: 'SSG 08',
   galilar: 'Galil AR',
   deagle: 'Desert Eagle',
+  cz75a: 'CZ75-Auto',
+  elite: 'Dual Berettas',
+  fiveseven: 'Five-SeveN',
+  glock: 'Glock-18',
+  revolver: 'R8 Revolver',
+  tec9: 'Tec-9',
+  m249: 'M249',
+  g3sg1: 'G3SG1',
+  scar20: 'SCAR-20',
+  bizon: 'PP-Bizon',
+  mac10: 'MAC-10',
+  mag7: 'MAG-7',
+  mp5sd: 'MP5-SD',
+  sawedoff: 'Sawed-Off',
+  ump45: 'UMP-45',
+  nova: 'Nova',
+  negev: 'Negev',
 };
 export function itemName(item) {
   if (!item) return 'Unarmed';
@@ -39,6 +56,7 @@ export function itemName(item) {
   return item.replaceAll('_', ' ').toUpperCase();
 }
 export function itemUrl(item) {
+  if (item === 'hkp2000') item = 'p2000';
   return (
     './assets/game/equipment/' +
     encodeURIComponent(item === 'knife_ghost' ? 'knife' : item) +

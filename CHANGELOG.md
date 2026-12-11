@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 — 2026-12-11
+
+- Each round opens on its first recorded live tick. Use Show freeze time to bring the buy phase back into the event timeline, playback slider and win probability graph. Player rows show stowed primary and secondary weapons before the grenades, with the active item beside the player’s name.
+- Encounters now use Awpy 3.7. Choose Exchanges for individual fights, Skirmishes (the default) for nearby exchanges involving a common player, or Episodes for a wider sequence of fights. Nonlethal grenade damage can attach to one nearby fight.
+- Replay odds, player Win Probability Added (WPA) and the new calculator use GLM round-win v1.0.0. The model switches at the bomb plant and accounts for progress on a feasible defuse. The replay tooltip uses CatBoost round-end v2 to split each side’s win chance across possible round endings. The demo analysis and player stats guides explain the changes.
+- The homepage now links to two standalone tools. Map drawing and the win probability calculator share a two-row image picker for Ancient, Anubis, Cache, Dust II, Inferno, Mirage, Nuke and Train. All eight are drawable. Train is dimmed in the calculator until the model supports it.
+- In Map drawing, sketch with a pen, arrows or circles, or drag CT, T and grenade icons onto the radar. Nuke and Train have upper and lower floors. Draw from a throw to its landing spot to add a line and a matching grenade icon. HE is green, smoke gray, flash yellow, fire red and decoy purple.
+- Undo or redo drawing edits, download a 1024 × 1024 PNG, or copy an image link that includes the map, floor, paths and markers. Anyone with the link can download the image or edit a copy.
+- In the win probability calculator, switch CT and T independently between Eco, Half buy and Full buy. Customize each of the ten players with HP and armor sliders, helmets, CT defuse kits, grenades and both weapon slots. The weapon picker shows game icons in order of observed use for that side. Grenade counts allow two flashes and one of each other type.
+- Toggle the bomb state to switch between the 1:55 round clock and the 0:40 bomb timer. Each clock remembers its setting. After a plant, choose the bombsite and the defusing player to model a five- or ten-second defuse. Tooltips explain invalid scenarios.
+- The build checks replay odds, player WPA and all three encounter scales against reference data. It also checks calculator scenarios, player loadouts and shared drawings.
+
 ## 0.4.0 — 2026-12-09
 
 - Playback uses CatBoost round-win v2 with post-plant timing, CT movement and defuse estimates. The win probability tooltip shows all five outcomes from CatBoost round-end v2.

@@ -84,6 +84,7 @@ function returnFire(attacks, shots, gap) {
 }
 
 function joinExchanges(fights, links) {
+  if (!links.length) return fights;
   const parents = new Map();
   function root(fight) {
     while (parents.has(fight)) fight = parents.get(fight);
@@ -99,7 +100,7 @@ function joinExchanges(fights, links) {
     const id = root(f);
     const group = merged.get(id);
     if (!group) {
-      merged.set(id, { ...f });
+      merged.set(id, { ...f, contacts: [...f.contacts] });
       continue;
     }
     if (f.end > group.end || (f.end === group.end && f.reason === 'death')) {
@@ -109,15 +110,15 @@ function joinExchanges(fights, links) {
     group.members = [...new Set([...group.members, ...f.members])].sort(
       compareIds,
     );
+    group.contacts.push(...f.contacts);
     group.kills += f.kills;
     group.trades += f.trades;
   }
   return [...merged.values()];
 }
 
-// Browser equivalent of awpy.encounters.find with its default 1.5-second gap
-// and observed contacts only. Each tick's hits precede its casualties.
-export function roundEncounters(round, rate) {
+// Observed exchanges start at a hit. At each tick, hits precede casualties.
+function splitExchanges(round, rate) {
   const start = round.freeze_end_tick;
   if (start == null || start > round.end_tick) return [];
   const attacks = new Map(
@@ -185,6 +186,7 @@ export function roundEncounters(round, rate) {
           start: tick,
           end: tick,
           members,
+          contacts: [],
           kills: 0,
           trades: 0,
           reason: 'round_end',
@@ -196,6 +198,7 @@ export function roundEncounters(round, rate) {
         fight.members = [...new Set([...fight.members, ...members])].sort(
           compareIds,
         );
+        fight.contacts.push(...evidence.map((c) => ({ ...c, tick })));
         fight.end = tick;
         fight.reason = 'round_end';
         for (const { attacker, victim } of evidence) {
@@ -249,4 +252,78 @@ export function roundEncounters(round, rate) {
     }
   }
   return joinExchanges(fights, links);
+}
+
+// Awpy groups nearby combat first. Each utility-only exchange can attach to
+// one combat neighbor, so a grenade cannot link two independent firefights.
+function groupNearby(fights, gap, radius, sharedPlayer) {
+  const combat = fights.map((f) => f.contacts.some((c) => !c.utility_only));
+  // Restore the demo's Float32 coordinates before measuring on a spatial boundary.
+  const contacts = fights.flatMap((f, i) =>
+    f.contacts
+      .filter((c) => c.position && (!combat[i] || !c.utility_only))
+      .map((c) => ({ ...c, position: c.position.map(Math.fround), fight: i })),
+  );
+  contacts.sort((a, b) => a.tick - b.tick);
+  const nearest = new Map();
+  const links = [];
+  let first = 0;
+  for (let i = 0; i < contacts.length; i++) {
+    const a = contacts[i];
+    while (a.tick - contacts[first].tick > gap) first++;
+    for (let j = first; j < i; j++) {
+      const b = contacts[j];
+      if (a.fight === b.fight || (a.utility_only && b.utility_only)) continue;
+      if (
+        sharedPlayer &&
+        a.attacker !== b.attacker &&
+        a.attacker !== b.victim &&
+        a.victim !== b.attacker &&
+        a.victim !== b.victim
+      )
+        continue;
+
+      const dz = a.position[2] - b.position[2];
+      if (Math.abs(dz) > 128) continue;
+      const distance = Math.hypot(
+        a.position[0] - b.position[0],
+        a.position[1] - b.position[1],
+        dz,
+      );
+      if (distance > radius) continue;
+      if (combat[a.fight] && combat[b.fight]) {
+        links.push([fights[a.fight], fights[b.fight]]);
+        continue;
+      }
+      const [utility, neighbor] = combat[a.fight]
+        ? [b.fight, a.fight]
+        : [a.fight, b.fight];
+      const time = a.tick - b.tick;
+      const best = nearest.get(utility);
+      if (
+        !best ||
+        time < best.time ||
+        (time === best.time &&
+          (distance < best.distance ||
+            (distance === best.distance && neighbor < best.neighbor)))
+      ) {
+        nearest.set(utility, { time, distance, neighbor });
+      }
+    }
+  }
+  for (const [i, { neighbor }] of nearest)
+    links.push([fights[i], fights[neighbor]]);
+  return joinExchanges(
+    fights.filter((_, i) => combat[i] || nearest.has(i)),
+    links,
+  );
+}
+
+export function roundEncounters(round, rate, scale = 'skirmish') {
+  let fights = splitExchanges(round, rate);
+  if (scale !== 'exchange')
+    fights = groupNearby(fights, Math.round(rate * 4), 650, true);
+  if (scale === 'episode')
+    fights = groupNearby(fights, Math.round(rate * 8), 800, false);
+  return fights.map(({ contacts, ...summary }) => summary);
 }

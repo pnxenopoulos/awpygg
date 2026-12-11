@@ -17,7 +17,7 @@ export class Frames {
         decoder.decode(new Uint8Array(buffer, offset, dictSize)),
       );
       dict.rowBytes ??= LEGACY_ROW_BYTES;
-      if (![LEGACY_ROW_BYTES, 30, 34].includes(dict.rowBytes))
+      if (![LEGACY_ROW_BYTES, 30, 34, 36].includes(dict.rowBytes))
         throw Error('Unsupported player frame format.');
       offset += dictSize;
       const end = offset + bytes;
@@ -75,7 +75,7 @@ export class Frames {
     const dict = this.chunks.findLast((chunk) => chunk.start <= index);
     let offset = this.offsets[index];
     const count = view.getUint16(offset, true);
-    const hasModelFields = dict.rowBytes === 34;
+    const hasModelFields = dict.rowBytes >= 34;
     const coordinate = (at) =>
       hasModelFields ? view.getFloat32(at, true) : view.getInt32(at, true);
     offset += 2;
@@ -103,6 +103,9 @@ export class Frames {
         primary: hasModelFields
           ? dict.weapons[view.getUint16(offset + 30, true)]
           : null,
+        secondary: dict.rowBytes >= 36
+          ? dict.weapons[view.getUint16(offset + 34, true)]
+          : null,
         equipmentValue: hasModelFields
           ? view.getUint16(offset + 32, true)
           : null,
@@ -113,6 +116,22 @@ export class Frames {
     }
     return [...players.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
+}
+
+// Use the first recorded live frame even when the freeze-end tick is missing
+// from the snapshots. A round with no live frames keeps its full recording.
+export function playbackWindow(round, frames, showFreeze) {
+  const firstLive = frames.lowerBound(round.freeze_end_tick ?? round.start);
+  const hasLive = round.freeze_end_tick > round.start && firstLive <= round.hi;
+  const liveLo = hasLive ? firstLive : round.lo;
+  const hasFreeze = liveLo > round.lo;
+  const collapsed = hasLive && !(showFreeze && hasFreeze);
+  return {
+    start: collapsed ? frames.ticks[liveLo] : round.start,
+    lo: collapsed ? liveLo : round.lo,
+    liveLo,
+    hasFreeze,
+  };
 }
 
 export const reasons = {

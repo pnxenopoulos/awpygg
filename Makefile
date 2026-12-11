@@ -5,6 +5,7 @@ JS ?= $(if $(shell command -v bun),bun,node)
 build:
 	wasm-pack build wasm --release --target web --out-dir ../site/pkg -- --locked
 	$(JS) scripts/check-replay.mjs
+	$(JS) scripts/check-tools.mjs
 	$(JS) scripts/build-site.mjs
 	python3 scripts/build-spatial.py
 
