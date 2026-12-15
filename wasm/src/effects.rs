@@ -161,6 +161,7 @@ pub fn collect(
     parser: &Parser,
     shots: &[Shot],
     scoreboard: &mut super::scoreboard::Scoreboard,
+    observations: &mut super::postplant::Observations,
 ) -> awpy::Result<Effects> {
     let projectiles = parser.projectiles()?;
     let mut areas = Vec::new();
@@ -221,15 +222,21 @@ pub fn collect(
             det.side = det.side.take().or(side);
         }
     }
+    super::report_progress("effects", 0);
     let mut inferno_keys = None;
     parser.run_to_end_with_events_filtered(
         &HashSet::from(["CInferno", "CCSTeam", "CCSGameRulesProxy", "CPlantedC4"]),
         |ctx, events| {
             scoreboard.observe(ctx, events);
+            observations.observe(ctx);
             for e in events {
                 match e.name.as_str() {
                     "bomb_planted" => pending_plant = Some(e.tick),
-                    "bomb_defused" | "bomb_exploded" | "round_end" => pending_plant = None,
+                    "bomb_exploded" => {
+                        observations.blasts.insert(e.tick);
+                        pending_plant = None;
+                    }
+                    "bomb_defused" | "round_end" => pending_plant = None,
                     _ => {}
                 }
             }

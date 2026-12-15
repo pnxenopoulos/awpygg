@@ -3,7 +3,7 @@
 use awpy::datasets::EventDatasets;
 use awpy::geometry::{Mesh, VisibilityMesh};
 use awpy::nav::{Nav, PathWeight};
-use awpy::{Parser, PlayerState, Round, WeaponSlot};
+use awpy::{PlayerState, Round, WeaponSlot};
 use std::collections::{BTreeMap, HashSet};
 
 type Point = [f32; 3];
@@ -158,20 +158,21 @@ impl Plant<'_> {
     }
 }
 
-pub fn support(
-    parser: &Parser,
+pub(crate) struct Sample {
+    tick: i32,
+    planter: u64,
+    bomb: Point,
+    start: i32,
+    samples: Vec<i32>,
+}
+
+pub(crate) fn plan(
     events: &EventDatasets,
     rounds: &[Round],
-    nav: &[u8],
-    mesh: &[u8],
-) -> Result<BTreeMap<i32, Weights>, String> {
-    let mut result = BTreeMap::new();
-    if nav.is_empty() {
-        return Ok(result);
-    }
-    let rate = parser.tickrate();
+    rate: f32,
+    ticks: &mut HashSet<i32>,
+) -> Vec<Sample> {
     let mut plants = Vec::new();
-    let mut ticks = HashSet::new();
     for r in rounds {
         let Some(start) = r.freeze_end_tick else {
             continue;
@@ -196,8 +197,26 @@ pub fn support(
             .filter(|t| *t >= start)
             .collect();
         ticks.extend(&samples);
-        plants.push((b.tick, id, pos, start, samples));
+        plants.push(Sample {
+            tick: b.tick,
+            planter: id,
+            bomb: pos,
+            start,
+            samples,
+        });
     }
+    plants
+}
+
+pub(crate) fn support(
+    events: &EventDatasets,
+    plants: Vec<Sample>,
+    states: &[PlayerState],
+    rate: f32,
+    nav: &[u8],
+    mesh: &[u8],
+) -> Result<BTreeMap<i32, Weights>, String> {
+    let mut result = BTreeMap::new();
     if plants.is_empty() {
         return Ok(result);
     }
@@ -211,20 +230,19 @@ pub fn support(
             ))
         },
     };
-    let states = parser
-        .snapshots_query(
-            None,
-            &ticks,
-            *ticks.iter().min().unwrap(),
-            *ticks.iter().max().unwrap(),
-        )
-        .map_err(|e| e.to_string())?;
     let guns = awpy::weapons::weapon_classes()
         .filter_map(awpy::weapon_info)
         .filter(|w| matches!(w.slot, WeaponSlot::Primary | WeaponSlot::Secondary))
         .map(|w| w.name)
         .collect();
-    for (tick, planter, bomb, start, samples) in plants {
+    for Sample {
+        tick,
+        planter,
+        bomb,
+        start,
+        samples,
+    } in plants
+    {
         let Some(area) = site.area(bomb) else {
             continue;
         };

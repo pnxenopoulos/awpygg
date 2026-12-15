@@ -3,11 +3,14 @@ import { attachTooltip, hideTooltip } from '../../tooltip.js';
 import { prettyMap, timecode } from '../../replay.js';
 import { fetchProbabilityModel } from '../../win-probability.js';
 import { estimateScenario, phaseSeconds } from './scenario.js';
+import { encodeScenario, decodeScenario } from './share.js';
 import { makeRoster } from './roster.js';
 
 const $ = (id) => document.getElementById(id);
 const form = $('scenario');
-const readPlayers = makeRoster($('teams'));
+const roster = makeRoster($('teams'));
+const share = $('share-scenario');
+let scenario;
 const clock = $('seconds');
 const clocks = { live: 90, planted: 30 };
 let phase = 'live',
@@ -99,7 +102,10 @@ function display(chance, message, errorControl) {
 }
 
 function calculate(target) {
-  const players = readPlayers();
+  share.disabled = true;
+  $('share-status').textContent = '';
+  $('scenario-link').hidden = true;
+  const players = roster.read();
   const defuser = updateFields(target, players);
   if (!model) return;
   const invalid = form.querySelector('input:invalid');
@@ -126,7 +132,7 @@ function calculate(target) {
     seconds + 's left',
   ].join(' · ');
   try {
-    const result = estimateScenario(model, {
+    scenario = {
       map,
       players,
       phase,
@@ -134,14 +140,50 @@ function calculate(target) {
       site: $('site').value,
       defuser,
       defuseLeft: Number($('defuse-left').value),
-    });
+      clocks: { ...clocks, [phase]: seconds },
+    };
+    const result = estimateScenario(model, scenario);
     display(result.ct, result.note);
+    share.disabled = false;
   } catch (error) {
     const hp =
       target?.name === 'hp' ? target : form.querySelector('input[name="hp"]');
     display(null, error.message, hp);
   }
 }
+share.onclick = async () => {
+  const current = scenario;
+  const link = new URL('./', location.href);
+  link.hash = encodeScenario(current);
+  try {
+    await navigator.clipboard.writeText(link.href);
+    if (scenario === current)
+      $('share-status').textContent = 'Scenario link copied.';
+  } catch {
+    if (scenario !== current) return;
+    const field = $('scenario-link');
+    field.value = link.href;
+    field.hidden = false;
+    field.select();
+    $('share-status').textContent = 'Copy the selected link.';
+  }
+};
+
+function restore(saved) {
+  roster.set(saved.players);
+  Object.assign(clocks, saved.clocks);
+  phase = saved.phase;
+  form.elements.namedItem('round-phase').value = phase;
+  clock.max = phaseSeconds[phase];
+  clock.value = clocks[phase];
+  $('site').value = saved.site;
+  defuse.value = saved.defuser ?? '';
+  // Establish the kit-dependent constraints before restoring a partial defuse.
+  updateFields(null, saved.players);
+  if (saved.defuser !== null) $('defuse-left').value = saved.defuseLeft;
+}
+
+window.addEventListener('hashchange', () => location.reload());
 form.oninput = (e) => calculate(e.target);
 form.onsubmit = (e) => e.preventDefault();
 try {
@@ -150,10 +192,29 @@ try {
   const supportedMaps = terms
     .filter((key) => key.startsWith('map='))
     .map((key) => key.slice(4));
-  const defaultMap = supportedMaps.includes('de_mirage') ? 'de_mirage' : supportedMaps[0];
+  const defaultMap = supportedMaps.includes('de_mirage')
+    ? 'de_mirage'
+    : supportedMaps[0];
   const maps = [...new Set([...toolMaps, ...supportedMaps])];
-  renderMapPicker($('map-options'), maps, defaultMap, supportedMaps);
+  let saved;
+  if (location.hash) {
+    try {
+      saved = decodeScenario(location.hash.slice(1), supportedMaps);
+    } catch {
+      // Leave all inputs at defaults if any part of the link is invalid.
+    }
+  }
+  renderMapPicker(
+    $('map-options'),
+    maps,
+    saved?.map ?? defaultMap,
+    supportedMaps,
+  );
+  if (saved) restore(saved);
   calculate();
+  if (location.hash && !saved)
+    $('share-status').textContent =
+      'Invalid or unsupported link. Showing the default scenario.';
 } catch {
   display(
     null,

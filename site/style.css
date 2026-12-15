@@ -2385,12 +2385,38 @@ dialog::backdrop {
   text-underline-offset: 3px;
 }
 
+#swings-panel,
 #encounters-panel {
   display: flex;
   flex-direction: column;
   min-height: 0;
   max-height: 100%;
   align-self: start;
+}
+.csv {
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--gold);
+}
+.csv:hover { background: #222932; }
+.swing-gain {
+  display: inline-block;
+  min-width: 7em;
+  margin-left: 1em;
+  font: 500 0.9rem var(--mono);
+  text-align: right;
+}
+.swing-gain.ct { color: var(--blue); }
+.swing-gain.t { color: var(--t); }
+#swing-list .encounter-players { align-items: center; }
+#swing-list .encounter-players strong { min-width: 9em; }
+@media (max-width: 640px) {
+  .view-tabs { gap: 0; justify-content: space-between; }
+  .view-tabs button { padding-inline: 5px; font-size: 0.92rem; }
+  #swing-list .encounter-players strong { min-width: 0; }
+  .swing-gain { display: block; text-align: left; margin: 3px 0 0; }
 }
 .encounter-filter,
 .encounter-filter select {
@@ -2403,10 +2429,12 @@ dialog::backdrop {
   border: 1px solid var(--line);
   border-radius: 4px;
 }
+#swing-count,
 #encounter-count {
   margin: 10px 14px;
   color: var(--muted);
 }
+#swing-list,
 #encounter-list {
   overflow-y: auto;
   list-style: none;

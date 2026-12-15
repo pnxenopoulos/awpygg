@@ -250,6 +250,16 @@
         >
           Encounters
         </button>
+        <button
+          type="button"
+          role="tab"
+          id="swings-tab"
+          aria-controls="swings-panel"
+          aria-selected="false"
+          tabindex="-1"
+        >
+          Swings
+        </button>
       </div>
       <div id="demo-panel" role="tabpanel" aria-labelledby="demo-tab">
         <div class="workspace">
@@ -564,6 +574,7 @@
                 ></label
               >
             </fieldset>
+            <button type="button" class="csv" id="stats-csv" title="Export the selected table and side">Export CSV</button>
           </div>
         </div>
         <p class="stats-note" id="spatial-note" hidden>
@@ -604,10 +615,28 @@
               Round
               <select id="encounter-round"></select>
             </label>
+            <button type="button" class="csv" id="encounter-csv" title="Export all rounds at this encounter scale">All rounds CSV</button>
           </div>
         </div>
         <p id="encounter-count" role="status"></p>
         <ol id="encounter-list"></ol>
+      </section>
+      <section
+        id="swings-panel"
+        class="panel"
+        role="tabpanel"
+        aria-labelledby="swings-tab"
+        hidden
+      >
+        <div class="stats-bar">
+          <h2>Biggest swings</h2>
+          <label class="encounter-filter">
+            Round
+            <select id="swing-round"></select>
+          </label>
+        </div>
+        <p id="swing-count" role="status"></p>
+        <ol id="swing-list"></ol>
       </section>
     </main>
     <input type="file" id="file" accept=".dem" hidden />

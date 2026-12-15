@@ -1,7 +1,7 @@
 //! Causal post-plant inputs shared by the replay viewer and the training exporter.
 use awpy::datasets::BombEvent;
 use awpy::nav::{Nav, PathWeight};
-use awpy::{Parser, Round};
+use awpy::{Parser, PlayerState, Round};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -114,6 +114,14 @@ pub fn live_rounds(
     let blasts = parser
         .event_ticks(&HashSet::from(["bomb_exploded"]))
         .map_err(|e| e.to_string())?;
+    Ok(bound_rounds(rounds, bombs, &blasts))
+}
+
+pub(crate) fn bound_rounds(
+    rounds: &[Round],
+    bombs: &[BombEvent],
+    blasts: &HashSet<i32>,
+) -> Vec<Round> {
     let mut rounds = rounds.to_vec();
     for round in &mut rounds {
         let start = round
@@ -135,7 +143,7 @@ pub fn live_rounds(
             round.end_tick = tick;
         }
     }
-    Ok(rounds)
+    rounds
 }
 
 pub fn collect(
@@ -144,104 +152,157 @@ pub fn collect(
     bombs: &[BombEvent],
     nav_bytes: &[u8],
 ) -> Result<BTreeMap<i32, PlantState>, String> {
-    let mut output = BTreeMap::new();
-    let mut windows = Vec::new();
-    let mut ticks = HashSet::new();
-    let rate = parser.tickrate();
-    let step = (rate / 2.0).round().max(1.0) as usize;
-    for r in rounds {
-        let Some(start) = r.freeze_end_tick else {
-            continue;
-        };
-        let Some(b) = bombs
-            .iter()
-            .find(|b| b.event == "finish_plant" && (start..r.end_tick).contains(&b.tick))
-        else {
-            continue;
-        };
-        let pos = b.x.zip(b.y).zip(b.z).map(|((x, y), z)| [x, y, z]);
-        windows.push((b.tick, r.end_tick, pos));
-        ticks.extend((b.tick..r.end_tick).step_by(step));
-        output.insert(b.tick, PlantState::default());
+    // The standalone training exporter doesn't decode replay frames or effects.
+    let mut observations = Observations::new(rounds, bombs);
+    if observations.windows.is_empty() {
+        return Ok(BTreeMap::new());
     }
-    if windows.is_empty() {
-        return Ok(output);
-    }
-    let mut index = 0;
     parser
         .run_to_end_filtered(&HashSet::from(["CPlantedC4"]), |ctx| {
-            let t = ctx.tick();
-            while index < windows.len() && t >= windows[index].1 {
-                index += 1;
-            }
-            if index == windows.len() || t < windows[index].0 {
-                return;
-            }
-            let state = output.get_mut(&windows[index].0).unwrap();
-            let current = clock(ctx);
-            if state.clocks.last().is_none_or(|(_, v)| *v != current) {
-                state.clocks.push((t, current));
-            }
+            observations.observe(ctx)
         })
         .map_err(|e| e.to_string())?;
-    let nav = if nav_bytes.is_empty() {
-        None
-    } else {
-        Some(Nav::from_bytes(nav_bytes).map_err(|e| e.to_string())?)
-    };
+    let mut ticks = HashSet::new();
+    observations.sample_ticks(parser.tickrate(), &mut ticks);
     let states = parser
-        .snapshots_query(None, &ticks, windows[0].0, windows.last().unwrap().1 - 1)
+        .snapshots_query(None, &ticks, 0, rounds.last().unwrap().end_tick)
         .map_err(|e| e.to_string())?;
-    let mut by_tick = HashMap::<_, Vec<_>>::new();
-    for p in &states {
-        if p.health > 0 && p.side == Some("counter-terrorist") {
-            by_tick.entry(p.tick).or_default().push(p);
+    observations.finish(parser.tickrate(), &states, nav_bytes)
+}
+
+#[derive(Default)]
+pub(crate) struct Observations {
+    windows: Vec<(i32, i32, Option<Point>)>,
+    index: usize,
+    clocks: BTreeMap<i32, Vec<(i32, Option<Clock>)>>,
+    pub blasts: HashSet<i32>,
+}
+
+fn stride(rate: f32) -> usize {
+    (rate / 2.0).round().max(1.0) as usize
+}
+
+impl Observations {
+    pub fn new(rounds: &[Round], bombs: &[BombEvent]) -> Self {
+        let mut plan = Self::default();
+        for r in rounds {
+            let Some(start) = r.freeze_end_tick else {
+                continue;
+            };
+            let Some(b) = bombs
+                .iter()
+                .find(|b| b.event == "finish_plant" && (start..r.end_tick).contains(&b.tick))
+            else {
+                continue;
+            };
+            let pos = b.x.zip(b.y).zip(b.z).map(|((x, y), z)| [x, y, z]);
+            plan.windows.push((b.tick, r.end_tick, pos));
+        }
+        plan
+    }
+
+    pub fn observe(&mut self, ctx: &awpy::Context) {
+        let t = ctx.tick();
+        while self.index < self.windows.len() && t >= self.windows[self.index].1 {
+            self.index += 1;
+        }
+        let Some(&(start, _, _)) = self.windows.get(self.index) else {
+            return;
+        };
+        if t < start {
+            return;
+        }
+        let clocks = self.clocks.entry(start).or_default();
+        let current = clock(ctx);
+        if clocks.last().is_none_or(|(_, v)| *v != current) {
+            clocks.push((t, current));
         }
     }
-    let mut routes = HashMap::new();
-    for (start, end, bomb) in windows {
-        let Some(bomb) = bomb else { continue };
-        let bomb_area = nav.as_ref().and_then(|n| area(n, bomb));
-        let mut history = HashMap::new();
-        for t in (start..end).step_by(step) {
-            let mut m = Movement::default();
-            let mut nearest = f64::INFINITY;
-            for p in by_tick.get(&t).into_iter().flatten() {
-                let (Some(x), Some(y), Some(z)) = (p.x, p.y, p.z) else {
-                    continue;
-                };
-                let pos = [x, y, z];
-                if !pos.iter().all(|v| v.is_finite()) {
-                    continue;
-                }
-                let direct = distance(pos, bomb);
-                let lag = 4 * step as i32;
-                let closing = p.steamid.filter(|id| *id != 0).and_then(|id| {
-                    history.insert((t, id), direct);
-                    history
-                        .get(&(t - lag, id))
-                        .map(|old| (old - direct) * f64::from(rate) / f64::from(lag))
-                });
-                if direct < nearest {
-                    nearest = direct;
-                    m.nearest_closing_speed = closing;
-                }
-                let travel = nav
-                    .as_ref()
-                    .zip(bomb_area)
-                    .and_then(|(n, id)| route(n, &mut routes, pos, bomb, id));
-                {
-                    let eta = (travel.unwrap_or(direct) - 64.0).max(0.0) / 250.0
-                        + if p.has_defuser { 5.0 } else { 10.0 };
-                    if m.best_defuse_eta.is_none_or(|best| eta < best) {
-                        m.best_defuse_eta = Some(eta);
-                        m.best_ct_closing_speed = closing;
-                        m.routed = Some(travel.is_some());
+
+    // The observed round resolution can precede the game-rules update.
+    pub fn trim(&mut self, rounds: &[Round], bombs: &[BombEvent]) {
+        self.windows = Self::new(rounds, bombs).windows;
+    }
+
+    pub fn sample_ticks(&self, rate: f32, ticks: &mut HashSet<i32>) {
+        for &(start, end, _) in &self.windows {
+            ticks.extend((start..end).step_by(stride(rate)));
+        }
+    }
+
+    pub fn finish(
+        mut self,
+        rate: f32,
+        states: &[PlayerState],
+        nav_bytes: &[u8],
+    ) -> Result<BTreeMap<i32, PlantState>, String> {
+        let mut output = BTreeMap::new();
+        if self.windows.is_empty() {
+            return Ok(output);
+        }
+        let step = stride(rate);
+        let nav = if nav_bytes.is_empty() {
+            None
+        } else {
+            Some(Nav::from_bytes(nav_bytes).map_err(|e| e.to_string())?)
+        };
+        let mut by_tick = HashMap::<_, Vec<_>>::new();
+        for p in states {
+            if p.health > 0 && p.side == Some("counter-terrorist") {
+                by_tick.entry(p.tick).or_default().push(p);
+            }
+        }
+        let mut routes = HashMap::new();
+        for (start, end, bomb) in self.windows {
+            let mut clocks = self.clocks.remove(&start).unwrap_or_default();
+            clocks.retain(|(tick, _)| *tick < end);
+            let state = output.entry(start).or_insert_with(|| PlantState {
+                clocks,
+                movement: Vec::new(),
+            });
+            let Some(bomb) = bomb else { continue };
+            let bomb_area = nav.as_ref().and_then(|n| area(n, bomb));
+            let mut history = HashMap::new();
+            for t in (start..end).step_by(step) {
+                let mut m = Movement::default();
+                let mut nearest = f64::INFINITY;
+                for p in by_tick.get(&t).into_iter().flatten() {
+                    let (Some(x), Some(y), Some(z)) = (p.x, p.y, p.z) else {
+                        continue;
+                    };
+                    let pos = [x, y, z];
+                    if !pos.iter().all(|v| v.is_finite()) {
+                        continue;
+                    }
+                    let direct = distance(pos, bomb);
+                    let lag = 4 * step as i32;
+                    let closing = p.steamid.filter(|id| *id != 0).and_then(|id| {
+                        history.insert((t, id), direct);
+                        history
+                            .get(&(t - lag, id))
+                            .map(|old| (old - direct) * f64::from(rate) / f64::from(lag))
+                    });
+                    if direct < nearest {
+                        nearest = direct;
+                        m.nearest_closing_speed = closing;
+                    }
+                    let travel = nav
+                        .as_ref()
+                        .zip(bomb_area)
+                        .and_then(|(n, id)| route(n, &mut routes, pos, bomb, id));
+                    {
+                        let eta = (travel.unwrap_or(direct) - 64.0).max(0.0) / 250.0
+                            + if p.has_defuser { 5.0 } else { 10.0 };
+                        if m.best_defuse_eta.is_none_or(|best| eta < best) {
+                            m.best_defuse_eta = Some(eta);
+                            m.best_ct_closing_speed = closing;
+                            m.routed = Some(travel.is_some());
+                        }
                     }
                 }
+                state.movement.push((t, m));
             }
-            output.get_mut(&start).unwrap().movement.push((t, m));
         }
+        Ok(output)
     }
-    Ok(output)
 }

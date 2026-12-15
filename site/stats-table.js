@@ -1,3 +1,4 @@
+import { downloadCsv, playerRows } from './export.js';
 import { attachTooltip } from './tooltip.js';
 
 export const wpaField = [
@@ -172,8 +173,18 @@ export class StatsTable {
     this.render();
   }
 
+  exportCsv() {
+    const keys = this.fields.slice(1).map(([key]) => key);
+    const view = this.breakdown ? 'wpa' : 'stats';
+    downloadCsv(
+      'awpy-' + view + '-' + this.scope,
+      playerRows(this.names, this.sorted, this.scope, keys),
+    );
+  }
+
   render() {
-    const scope = this.filters.querySelector('input:checked').value;
+    const scope = (this.scope =
+      this.filters.querySelector('input:checked').value);
     for (const [key, cell] of this.headers) {
       if (key === this.sortKey)
         cell.setAttribute(
@@ -192,7 +203,8 @@ export class StatsTable {
         return Number(left == null) - Number(right == null) || byName;
       return (this.descending ? right - left : left - right) || byName;
     };
-    for (const [index, team] of this.teams.entries()) {
+    this.sorted = this.teams.map((team) => [...team].sort(compare));
+    for (const [index, team] of this.sorted.entries()) {
       const body = this.table.createTBody();
       const heading = document.createElement('th');
       heading.scope = 'rowgroup';
@@ -202,7 +214,7 @@ export class StatsTable {
       name.textContent = this.names[index];
       heading.append(name);
       body.insertRow().append(heading);
-      for (const player of [...team].sort(compare)) {
+      for (const player of team) {
         const row = body.insertRow();
         const name = document.createElement('th');
         name.scope = 'row';

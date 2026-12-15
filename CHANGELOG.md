@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 — 2026-12-14
+
+- Open Swings to see the ten largest gains in win probability across the match or in one round. Watch starts playback up to three seconds before the event.
+- Export the Standard or Win Prob. table to CSV with the selected side and sort order. Export encounters for all rounds at the selected scale.
+- Copy a link from the win probability calculator to share an editable scenario with the map, clocks, bomb state, defuse progress and all ten player loadouts.
+- The viewer streams demo bytes into WebAssembly, reuses player snapshots and bomb observations, and loads the models while parsing. The loading bar shows each stage and the roster skips unchanged updates during playback.
+
 ## 0.5.0 — 2026-12-11
 
 - Each round opens on its first recorded live tick. Use Show freeze time to bring the buy phase back into the event timeline, playback slider and win probability graph. Player rows show stowed primary and secondary weapons before the grenades, with the active item beside the player’s name.

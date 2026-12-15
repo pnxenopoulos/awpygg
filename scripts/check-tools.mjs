@@ -12,6 +12,10 @@ import {
   presetLoadout,
   weaponChoices,
 } from '../site/tools/win-probability/loadout.js';
+import {
+  decodeScenario,
+  encodeScenario,
+} from '../site/tools/win-probability/share.js';
 import { estimateScenario } from '../site/tools/win-probability/scenario.js';
 
 const json = async (path) =>
@@ -73,14 +77,20 @@ assert.deepEqual(decodeDrawing(annotated, maps), {
 const throws = Object.keys(grenadePaths).map((tool, i) => ({
   tool,
   width: i % 3,
-  points: [[0, i], [1023, 1023 - i]],
+  points: [
+    [0, i],
+    [1023, 1023 - i],
+  ],
 }));
 for (const pins of [markers, []]) {
   const layers = [strokes[0], ...throws, strokes[1]];
   const link = encodeDrawing('de_train', 'lower', layers, pins);
   assert.ok(link.startsWith('v3:'));
   assert.deepEqual(decodeDrawing(link, maps), {
-    map: 'de_train', floor: 'lower', strokes: layers, markers: pins,
+    map: 'de_train',
+    floor: 'lower',
+    strokes: layers,
+    markers: pins,
   });
 }
 const singleThrow = encodeDrawing('de_mirage', 'upper', [throws[0]]);
@@ -232,6 +242,59 @@ assert.equal(
   }).ct,
   0,
 );
+const supported = ['de_mirage', 'de_nuke'];
+const clocks = { live: 90, planted: 8 };
+for (const setup of [live, retake]) {
+  const { seconds, ...saved } = {
+    site: 'A',
+    defuseLeft: null,
+    ...setup,
+    clocks,
+  };
+  const fragment = encodeScenario(saved);
+  assert.match(fragment, /^v1\.[\w-]+$/);
+  assert.ok(fragment.length < 1024);
+  const decoded = decodeScenario(fragment, supported);
+  assert.deepEqual(decoded, saved);
+  assert.deepEqual(
+    estimateScenario(model, {
+      ...decoded,
+      seconds: decoded.clocks[decoded.phase],
+    }),
+    estimateScenario(model, setup),
+  );
+}
+const shared = { ...retake, clocks };
+for (const changes of [
+  { map: 'de_train' },
+  { phase: 'live' },
+  { players: mixed.slice(1) },
+  { clocks: { ...clocks, planted: 41 } },
+  { site: 'C' },
+  { defuser: 3 },
+  { defuser: 5 },
+  { defuseLeft: 5.1 },
+  { defuseLeft: 0 },
+]) {
+  assert.throws(() =>
+    decodeScenario(encodeScenario({ ...shared, ...changes }), supported),
+  );
+}
+for (const invalid of [
+  { hp: 101 },
+  { armor: -1 },
+  { primary: 'constructor' },
+  { secondary: 'ak47' },
+  { grenades: [2, 0, 0, 0, 0, 0] },
+  { grenades: [1, 2, 1, 0, 0, 1] },
+]) {
+  const broken = structuredClone(shared);
+  Object.assign(broken.players[0], invalid);
+  assert.throws(() => decodeScenario(encodeScenario(broken), supported));
+}
+for (const fragment of ['v2.unknown', 'v1.abc', 'v1.' + 'a'.repeat(2048)])
+  assert.throws(() => decodeScenario(fragment, supported));
+
 console.log(
-  'Verified shared grenade paths and map markers, player loadouts and GLM scenario estimates.',
+  'Verified shared grenade paths and map markers, player loadouts, GLM estimates and scenario links.',
 );

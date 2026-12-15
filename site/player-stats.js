@@ -62,9 +62,29 @@ export function matchPlayerStats(
 ) {
   const teams = [new Map(), new Map()];
   const players = new Map();
+  const swings = [];
   for (const [index, round] of rounds.entries()) {
     if (round.is_knife_round) continue;
-    const credits = roundWpa(model, map, frames, round, metadata.rate || 64);
+    const credits = roundWpa(
+      model,
+      map,
+      frames,
+      round,
+      metadata.rate || 64,
+      (swing) => {
+        const { before, after } = swing;
+        const side = after > before ? 3 : 2;
+        swings.push({
+          index,
+          tick: swing.tick,
+          ending: swing.ending,
+          side,
+          before: side === 3 ? before : 1 - before,
+          after: side === 3 ? after : 1 - after,
+          gain: Math.abs(after - before),
+        });
+      },
+    );
     const { roster, teamsBySide } = scoreboard.rows[index];
     const participants = new Map();
     // Include quiet survivors and substitutions, even without a combat event.
@@ -110,5 +130,6 @@ export function matchPlayerStats(
       }
     }
   }
-  return { teams: teams.map((team) => [...team.values()]), players };
+  swings.sort((a, b) => b.gain - a.gain);
+  return { teams: teams.map((team) => [...team.values()]), players, swings };
 }

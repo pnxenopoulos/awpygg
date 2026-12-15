@@ -1,4 +1,4 @@
-import init, { Demo } from './pkg/awpygg.js';
+import init, { DemoBuffer } from './pkg/awpygg.js';
 
 function report(status, progress) {
   self.postMessage({ status, progress });
@@ -25,34 +25,68 @@ async function mapAssets(map) {
   );
 }
 
+// A file-sized ArrayBuffer plus a second copy inside WASM can exhaust the tab
+// on long demos. Keep just the current stream chunk alongside the Rust input.
+async function readDemo(file) {
+  if (file.size > 0x7fffffff)
+    throw Error('This recording exceeds the 2 GiB WebAssembly buffer limit.');
+  const wasm = await init();
+  const input = new DemoBuffer(file.size);
+  const stream = file.stream();
+  let reader, scratch;
+  try {
+    reader = stream.getReader({ mode: 'byob' });
+    scratch = new Uint8Array(1024 * 1024);
+  } catch {
+    // Some browsers still return a default stream for File objects.
+    reader = stream.getReader();
+  }
+  try {
+    const bytes = new Uint8Array(wasm.memory.buffer, input.offset(), file.size);
+    let offset = 0;
+    for (;;) {
+      const { done, value } = await reader.read(scratch);
+      if (done) break;
+      bytes.set(value, offset);
+      offset += value.length;
+      if (scratch) scratch = new Uint8Array(value.buffer);
+    }
+    if (offset !== file.size) throw Error('Incomplete demo file.');
+  } catch (error) {
+    input.free();
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  return input.open();
+}
+
 self.onmessage = async ({ data: file }) => {
-  let demo;
   let firstTick = 0,
     lastTick = 0;
-  function onProgress({ detail }) {
-    if (detail.stage === 'utility') report('Tracking grenade trajectories…', 2);
-    if (detail.stage === 'events')
-      report('Locating round effects and scores…', 3);
-    if (detail.stage === 'frames') {
+  function onProgress({ detail: { stage, tick } }) {
+    if (stage === 'utility') report('Tracking grenade trajectories…', 1.5);
+    if (stage === 'events') report('Finding grenade detonations…', 2.25);
+    if (stage === 'effects')
+      report('Reading scores, effects and bomb timers…', 3);
+    if (stage === 'start') firstTick = tick;
+    if (stage === 'end') lastTick = tick;
+    if (stage === 'frames') {
       const fraction = Math.max(
         0,
-        Math.min(
-          1,
-          (detail.tick - firstTick) / Math.max(1, lastTick - firstTick),
-        ),
+        Math.min(1, (tick - firstTick) / Math.max(1, lastTick - firstTick)),
       );
       report(
         'Decoding player positions · ' + Math.floor(fraction * 100) + '%',
-        4 + fraction,
+        3.5 + 1.35 * fraction,
       );
     }
+    if (stage === 'stats') report('Calculating player statistics…', 4.9);
   }
   self.addEventListener('awpygg-progress', onProgress);
   try {
-    const [, buffer] = await Promise.all([init(), file.arrayBuffer()]);
-    report('Reading rounds and player statistics…', 1);
-    demo = new Demo(new Uint8Array(buffer));
-    report('Loading map data for plant support…', 1);
+    const demo = await readDemo(file);
+    report('Loading map data for plant support…', 0.35);
     let assets;
     try {
       assets = await mapAssets(demo.map_name());
@@ -60,13 +94,10 @@ self.onmessage = async ({ data: file }) => {
       // Awpy assigns an uncontested plant to its planter when map data is missing.
       assets = [new Uint8Array(), new Uint8Array()];
     }
+    report('Reading rounds and player statistics…', 0.5);
     const metadata = JSON.parse(demo.index_with_map(...assets));
     metadata.plantSupportAvailable = assets.every((file) => file.length > 0);
     assets = null;
-    const first = metadata.rounds[0];
-    firstTick = first.start_tick ?? first.freeze_end_tick ?? 0;
-    lastTick = metadata.rounds.at(-1).end_tick;
-    report('Decoding player positions…', 4);
     const frames = demo.frames();
     report('Opening the replay…', 5);
     self.postMessage({ metadata, frames: frames.buffer }, [frames.buffer]);
@@ -74,7 +105,6 @@ self.onmessage = async ({ data: file }) => {
     self.postMessage({ error: String(error?.message ?? error) });
   } finally {
     self.removeEventListener('awpygg-progress', onProgress);
-    demo?.free();
     self.close();
   }
 };

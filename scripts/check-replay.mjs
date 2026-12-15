@@ -3,6 +3,7 @@ import { formatPlayerStat } from '../site/stats-table.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
+import { csv, playerRows, encounterRows } from '../site/export.js';
 import { roundEncounters } from '../site/encounters.js';
 import { Frames, playbackWindow, roundWindows } from '../site/replay.js';
 import { matchPlayerStats } from '../site/player-stats.js';
@@ -452,6 +453,74 @@ const shooter = '76561197973140692';
 assert.ok(!effects.at(19522).firing.has(shooter));
 assert.ok(effects.at(19523).firing.has(shooter));
 assert.ok(!effects.at(19522).firing.has(shooter));
+// A scored tick appears once, even if a kill has multiple credit recipients.
+assert.ok(table.swings.length > 10);
+assert.equal(
+  new Set(table.swings.map((s) => [s.index, s.tick].join('/'))).size,
+  table.swings.length,
+);
+for (const [i, s] of table.swings.entries()) {
+  assert.ok(s.before >= 0 && s.after <= 1 && s.before < s.after);
+  assert.ok(Math.abs(s.after - s.before - s.gain) < 1e-12);
+  assert.ok(i === 0 || s.gain <= table.swings[i - 1].gain);
+  assert.ok(
+    s.tick > rounds[s.index].freeze_end_tick &&
+      s.tick <= rounds[s.index].end_tick,
+  );
+  if (s.ending) assert.equal(s.after, 1);
+}
+assert.deepEqual(matchPlayerStats(meta, rounds, frames, score).swings, []);
+for (const scope of ['match', 'ct', 't']) {
+  const rows = playerRows(score.names, table.teams, scope, [
+    'kills',
+    'wpa',
+    'trade_wpa',
+  ]);
+  assert.equal(rows.length, 11);
+  const p = table.teams[0][0];
+  assert.deepEqual(rows[1], [
+    score.names[0],
+    scope,
+    p.name,
+    p.id,
+    p[scope].rounds,
+    p[scope].kills,
+    p[scope].wpa,
+    p[scope].trade_wpa,
+  ]);
+}
+assert.equal(
+  csv([['X,"Y"\nZ', '=1+1', ' @test', -0.1, null]]),
+  '"X,""Y""\nZ","\'=1+1","\' @test",-0.1,\r\n',
+);
+for (const [scale, reference] of Object.entries(encounterReference)) {
+  const rows = encounterRows(
+    rounds,
+    scale,
+    (r, kind) => roundEncounters(r, meta.rate, kind),
+    () =>
+      new Map([
+        [3, ['CT player']],
+        [2, ['T player']],
+      ]),
+  );
+  assert.deepEqual(
+    rows.slice(1),
+    reference.map(([r, start, end, ids, kills, trades, reason]) => [
+      r,
+      scale,
+      start,
+      end,
+      'CT player',
+      'T player',
+      ids.join(' | '),
+      kills,
+      trades,
+      reason,
+    ]),
+  );
+}
+
 console.log(
-  'Verified replay data, GLM round-win predictions, per-player WPA and all three encounter scales.',
+  'Verified replay data, GLM round-win predictions, per-player WPA, swings, CSV exports and all three encounter scales.',
 );

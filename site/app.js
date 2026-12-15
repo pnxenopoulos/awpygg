@@ -7,10 +7,14 @@ import {
   sideName,
   timecode,
 } from './replay.js';
+import { downloadCsv, encounterRows } from './export.js';
 import { roundEncounters } from './encounters.js';
 import { matchScoreboard } from './scoreboard.js';
 import { EventTimeline, outcomeIcon, phaseNames } from './timeline.js';
-import { fetchProbabilityModel, roundProbabilities } from './win-probability.js';
+import {
+  fetchProbabilityModel,
+  roundProbabilities,
+} from './win-probability.js';
 import { matchPlayerStats } from './player-stats.js';
 import { StatsTable, formatPlayerStat, wpaField } from './stats-table.js';
 import { attachTooltip } from './tooltip.js';
@@ -241,6 +245,12 @@ async function showMatch(meta, buffer, fileName, token) {
       option.disabled = r.lo > r.hi;
       return option;
     }),
+  );
+  $('swing-round').replaceChildren(
+    new Option('All rounds', ''),
+    ...Array.from($('encounter-round').options, (option) =>
+      option.cloneNode(true),
+    ),
   );
   chooseRound(first);
 }
@@ -669,16 +679,39 @@ function renderRoster(players) {
     const team = teamRows.get(side),
       group = players.filter((p) => p.side === side);
     const clan = group.map((p) => metadata.clans[p.id]).find(Boolean);
-    team.title.title = clan || sideName(side);
-    team.count.textContent =
+    const title = clan || sideName(side);
+    if (team.title.title !== title) team.title.title = title;
+    const alive =
       group.filter((p) => p.hp > 0).length + '/' + group.length + ' alive';
+    if (team.count.textContent !== alive) team.count.textContent = alive;
     group.forEach((p, n) => {
       const row = playerRows.get(p.id) ?? makePlayer(p);
       playerRows.set(p.id, row);
       if (team.block.children[n + 1] !== row.button)
         team.block.insertBefore(row.button, team.block.children[n + 1] ?? null);
+      // Movement is continuous. The loadout and accessible label rarely change.
+      const previous = row.previous;
+      const pressed = selected === p.id;
+      if (
+        previous &&
+        previous.hp === p.hp &&
+        previous.money === p.money &&
+        previous.armor === p.armor &&
+        previous.helmet === p.helmet &&
+        previous.flags === p.flags &&
+        previous.weapon === p.weapon &&
+        previous.primary === p.primary &&
+        previous.secondary === p.secondary &&
+        previous.name === p.name &&
+        row.pressed === pressed &&
+        row.loadout === (p.grenades?.join(',') ?? 'unknown')
+      )
+        return;
+      row.previous = p;
+      row.pressed = pressed;
+      row.button.querySelector('.name').textContent = p.name;
       row.button.classList.toggle('dead', p.hp <= 0);
-      row.button.setAttribute('aria-pressed', String(selected === p.id));
+      row.button.setAttribute('aria-pressed', String(pressed));
       row.money.textContent = '$' + p.money.toLocaleString('en-US');
       updateGear(row, p);
       row.number.textContent = p.hp;
@@ -708,7 +741,8 @@ function renderRoster(players) {
       row.button.setAttribute('aria-label', row.button.title);
     });
   }
-  $('player-count').textContent = players.length;
+  if ($('player-count').textContent !== String(players.length))
+    $('player-count').textContent = players.length;
 }
 
 function renderFrame(index, force = false) {
@@ -919,6 +953,9 @@ function openFile(file) {
     loadingError('Choose an uncompressed Counter-Strike 2 .dem file.');
     return;
   }
+  // Overlap the model downloads with parsing. No models on the landing page.
+  loadProbabilityModel('win');
+  loadProbabilityModel('end');
   worker = new Worker(new URL('./worker.js', import.meta.url), {
     type: 'module',
   });
@@ -967,12 +1004,42 @@ const encounterReasons = {
   round_end: 'Round ended',
 };
 
+function fightsFor(r, scale) {
+  r.encounters ??= {};
+  return (r.encounters[scale] ??= roundEncounters(r, rate(), scale));
+}
+
+function fightPlayers(fight, i) {
+  const index = Math.min(rounds[i].hi, frames.lowerBound(fight.start));
+  const players = new Map(frames.read(index).map((p) => [p.id, p]));
+  const sides = new Map([
+    [3, []],
+    [2, []],
+  ]);
+  for (const id of fight.members) {
+    const p = players.get(id),
+      stats = metadata.round_stats?.[i]?.[id];
+    const side = p?.side === 3 || p?.side === 2 ? p.side : stats?.side;
+    if (!sides.has(side)) sides.set(side, []);
+    sides.get(side).push(p?.name || stats?.name || id);
+  }
+  return sides;
+}
+
+$('stats-csv').onclick = () => statsTable.exportCsv();
+$('encounter-csv').onclick = () => {
+  const scale = $('encounter-scale').value;
+  downloadCsv(
+    'awpy-' + (scale === 'skirmish' ? 'skirmishes' : scale + 's'),
+    encounterRows(rounds, scale, fightsFor, fightPlayers),
+  );
+};
+
 function showEncounters() {
   const r = round();
   $('encounter-round').value = roundIndex;
   const scale = $('encounter-scale').value;
-  r.encounters ??= {};
-  const fights = (r.encounters[scale] ??= roundEncounters(r, rate(), scale));
+  const fights = fightsFor(r, scale);
   const message = fights.length
     ? fights.length +
       (fights.length === 1 ? ' encounter' : ' encounters') +
@@ -984,18 +1051,7 @@ function showEncounters() {
   list.replaceChildren();
   for (const fight of fights) {
     const index = Math.min(r.hi, frames.lowerBound(fight.start));
-    const players = new Map(frames.read(index).map((p) => [p.id, p]));
-    const sides = new Map([
-      [3, []],
-      [2, []],
-    ]);
-    for (const id of fight.members) {
-      const p = players.get(id),
-        stats = metadata.round_stats?.[roundIndex]?.[id];
-      const side = p?.side === 3 || p?.side === 2 ? p.side : stats?.side;
-      if (!sides.has(side)) sides.set(side, []);
-      sides.get(side).push(p?.name || stats?.name || id);
-    }
+    const sides = fightPlayers(fight, roundIndex);
     const row = el('li'),
       button = el('button', 'encounter-row');
     button.type = 'button';
@@ -1044,7 +1100,96 @@ $('encounter-round').onchange = (event) => {
   showEncounters();
 };
 
-const matchTabs = ['demo', 'stats', 'encounters'];
+function swingLabel({ index, tick, ending }) {
+  const r = rounds[index];
+  if (ending === 'explosion') return 'Bomb exploded';
+  if (ending === 'clock') return 'Time expired';
+  const events = r.events.filter((e) => e.tick === tick);
+  const labels = [];
+  for (const e of events) {
+    if (e.kind === 'kill')
+      labels.push((e.actor || 'World') + ' killed ' + (e.target || 'a player'));
+    if (e.kind === 'finish_plant')
+      labels.push(
+        (e.actor || 'T') + ' planted' + (e.site ? ' on ' + e.site : ''),
+      );
+    if (e.kind === 'defuse') labels.push((e.actor || 'CT') + ' defused');
+  }
+  if (labels.length) return labels.join(' · ');
+  const pairs = r.attacks?.find((a) => a.tick === tick)?.pairs ?? [];
+  if (pairs.length !== 1) return 'Damage exchange';
+  const { attacker, victim } = pairs[0];
+  const name = (id) =>
+    metadata.round_stats[index]?.[id]?.name ||
+    matchScore.rows[index].roster.find((p) => p.id === id)?.name ||
+    'Player';
+  return name(attacker) + ' damaged ' + name(victim);
+}
+
+function showSwings() {
+  const filter = $('swing-round').value;
+  const swings = playerStats.swings
+    .filter((s) => !filter || s.index === Number(filter))
+    .slice(0, 10);
+  $('swing-count').textContent = !winModel
+    ? 'The win probability model is unavailable.'
+    : !swings.length
+      ? 'No scored events for this selection.'
+      : 'Gains in round win probability are shown in percentage points. Select Watch to replay the last 3 seconds before each event.';
+  const list = $('swing-list');
+  list.replaceChildren();
+  const pct = (p) => (100 * p).toFixed(1) + '%';
+  for (const swing of swings) {
+    const { index, tick, side, before, after, gain } = swing;
+    const r = rounds[index];
+    const team = matchScore.rows[index].teamsBySide[side - 2];
+    const color = side === 3 ? 'ct' : 't';
+    const row = el('li');
+    const button = el('button', 'encounter-row');
+    button.type = 'button';
+    const when = el(
+      'span',
+      'encounter-time',
+      'R' + r.round_num + ' · ' + timecode((tick - r.freeze_end_tick) / rate()),
+    );
+    when.append(el('small', '', 'Tick ' + tick.toLocaleString('en-US')));
+    const detail = el('span', 'encounter-players');
+    detail.append(
+      el(
+        'strong',
+        color,
+        shortTeam(matchScore.names[team]) + ' · ' + sideName(side),
+      ),
+      el('span', '', swingLabel(swing)),
+    );
+    const odds = el(
+      'span',
+      'encounter-result',
+      pct(before) + ' → ' + pct(after),
+    );
+    odds.append(
+      el(
+        'strong',
+        'swing-gain ' + color,
+        '+' + (100 * gain).toFixed(1) + ' pp',
+      ),
+    );
+    button.append(when, detail, odds, el('span', 'encounter-jump', 'Watch →'));
+    button.onclick = () => {
+      setMatchTab('demo');
+      chooseRound(index);
+      seekTick(Math.max(r.freeze_end_tick, tick - Math.round(3 * rate())));
+      $('stage').focus({ preventScroll: true });
+      $('map-panel').scrollIntoView({ block: 'nearest' });
+      if (frameIndex < r.hi) togglePlayback();
+    };
+    row.append(button);
+    list.append(row);
+  }
+}
+$('swing-round').onchange = showSwings;
+
+const matchTabs = ['demo', 'stats', 'encounters', 'swings'];
 function setMatchTab(view) {
   for (const name of matchTabs) {
     const active = name === view;
@@ -1055,6 +1200,7 @@ function setMatchTab(view) {
   }
   if (view !== 'demo') stopPlayback();
   if (view === 'encounters') showEncounters();
+  if (view === 'swings') showSwings();
 }
 for (const [index, name] of matchTabs.entries()) {
   const tab = $(name + '-tab');

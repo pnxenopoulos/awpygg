@@ -161,8 +161,8 @@ function makeRow(side, n, section, openWeapons, markCustom) {
     if (event.target !== hp.input) markCustom();
   };
 
-  function applyPreset(buy) {
-    const gear = presetLoadout(buy, side, n);
+  function set(gear) {
+    if (gear.hp != null) hp.input.value = gear.hp;
     armor.input.value = gear.armor;
     helmet.checked = gear.helmet;
     if (kit) kit.checked = gear.kit;
@@ -212,12 +212,13 @@ function makeRow(side, n, section, openWeapons, markCustom) {
       : '$' + equipmentValue(state).toLocaleString('en-US');
     return state;
   }
-  return { applyPreset, read };
+  return { set, read };
 }
 
 export function makeRoster(root) {
   const openWeapons = weaponPicker();
   const players = [];
+  const restore = [];
   for (const [side, title] of [
     [3, 'Counter-Terrorists'],
     [2, 'Terrorists'],
@@ -273,13 +274,32 @@ export function makeRoster(root) {
       }),
     );
     function apply(buy) {
-      for (const row of rows) row.applyPreset(buy);
+      rows.forEach((row, i) => row.set(presetLoadout(buy, side, i + 1)));
       custom.hidden = true;
     }
     preset.oninput = (event) => apply(event.target.value);
     apply('Full buy');
+    restore.push((team) => {
+      rows.forEach((row, i) => row.set(team[i]));
+      // HP is independent of the buy selection.
+      for (const input of inputs) {
+        input.checked = team.every((p, i) => {
+          const gear = presetLoadout(input.value, side, i + 1);
+          return Object.keys(gear).every((key) =>
+            key === 'grenades'
+              ? gear[key].every((n, j) => p[key][j] === n)
+              : gear[key] === p[key],
+          );
+        });
+      }
+      custom.hidden = inputs.some((input) => input.checked);
+    });
     players.push(...rows);
     root.append(section);
   }
-  return () => players.map((row) => row.read());
+  return {
+    read: () => players.map((row) => row.read()),
+    set: (states) =>
+      restore.forEach((apply, i) => apply(states.slice(i * 5, i * 5 + 5))),
+  };
 }

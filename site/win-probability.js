@@ -307,7 +307,7 @@ export const wpaComponents = [
   'trade_wpa',
 ];
 
-export function roundWpa(model, map, frames, round, rate) {
+export function roundWpa(model, map, frames, round, rate, onSwing) {
   const score = roundScorer(model, map, frames, round, rate);
   if (!score || !round.attacks) return null;
   const { freeze_end_tick: start } = round;
@@ -377,7 +377,9 @@ export function roundWpa(model, map, frames, round, rate) {
     if (before == null || after == null) continue;
     scoredTicks++;
     lastScored = tick;
+    // One team swing per scored tick, before splitting credit across players.
     const swing = after - before;
+    if (swing) onSwing?.({ tick, before, after, ending });
     if (ending === 'clock' || ending === 'explosion' || ending === 'defuse') {
       const sides = roster(
         ending === 'explosion' ? tick - 1 : tick,

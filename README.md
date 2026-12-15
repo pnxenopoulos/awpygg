@@ -3,8 +3,15 @@
 [![awpy.gg version](https://img.shields.io/github/package-json/v/pnxenopoulos/awpygg?label=version&color=ffb224&style=for-the-badge)](CHANGELOG.md)
 [![Awpy Discord](https://img.shields.io/discord/868146581419999232?color=5865F2&label=Discord&logo=discord&logoColor=white&style=for-the-badge)](https://discord.gg/W34XjsSs2H)
 [![Build status](https://img.shields.io/github/actions/workflow/status/pnxenopoulos/awpygg/deploy.yml?branch=main&label=build&style=for-the-badge)](https://github.com/pnxenopoulos/awpygg/actions/workflows/deploy.yml)
+[![MIT License](https://img.shields.io/badge/license-MIT-blue.svg?style=for-the-badge)](LICENSE)
 
-Awpy.gg is a browser-based Counter-Strike 2 demo viewer built with [Awpy](https://github.com/pnxenopoulos/awpy). This repository is the source for [awpy.gg](https://awpy.gg). Open a local `.dem` to explore a match. Choose a round on the left, follow players on the radar, and inspect health, armor, helmets, held weapons, grenade counts and money on the right. The timeline steps through recorded ticks and marks kills, bomb events and grenade detonations.
+[awpy.gg](https://awpy.gg/) is a Counter-Strike 2 demo viewer built with [Awpy](https://github.com/pnxenopoulos/awpy). Open a `.dem` file to replay rounds, follow players on the radar, and compare player stats. Open Swings to watch the biggest changes in win probability. Export stats, WPA breakdowns and encounters to CSV.
+
+**Your demo stays on your device.** Awpy parses the file in your browser without uploading it.
+
+[Demo analysis guide](https://awpy.gg/guides/demo-analysis/) · [Player stats guide](https://awpy.gg/guides/player-stats/) · [Map drawing](https://awpy.gg/tools/map-drawing/) · [Win probability calculator](https://awpy.gg/tools/win-probability/)
+
+![Round 15 of B8 vs. Vitality on Mirage, with player positions, loadouts, round events and win probability](docs/replay.png)
 
 ## Run locally
 
@@ -23,8 +30,8 @@ Use the full version in `package.json` and [CHANGELOG.md](CHANGELOG.md). For eac
 
 ## Standalone tools
 
-- **Map drawing** offers eight radar maps, including both floors on Nuke and Train. Drag from a throw to its landing spot to draw a color-coded grenade path with the game icon at its endpoint. You can also draw freehand, add arrows and circles, or place CT, T and grenade markers. Export a 1024 × 1024 PNG or copy an image-view link. The map, floor, strokes and marker positions travel in the URL fragment. Recipients can download the image or edit a copy.
-- **Win probability calculator** runs the viewer’s GLM round-win v1 model on a hypothetical round. Each side starts on Full buy. Choose Eco, Half buy or Full buy independently for CT and T, then customize individual players. Switching buys preserves player HP. Drag the HP and armor sliders, click grenades to cycle their counts, or open a weapon slot to choose an item. Weapon choices are ordered by how often each side carried them at freeze end in a sample of 372 rounds across 18 demos. Set the map, clock, bomb and defuse state, and the HP, armor and inventory for each of the ten players. Set HP to zero to eliminate a player. Pick a living CT for an active defuse. Their kit determines the defuse duration. Distances and movement use the model’s missing-value encoding.
+- **Map drawing** lets you mark player positions, routes and grenade paths on eight CS2 maps. Download a PNG or share a link so teammates can edit a copy.
+- **Win probability calculator** estimates each side’s chance of winning a round. Change the map, clock, bomb state and player loadouts to see how the odds shift. Copy a scenario link to share the full setup.
 
 ## GitHub Pages
 
