@@ -6,7 +6,11 @@ import { gunzipSync } from 'node:zlib';
 import { csv, playerRows, encounterRows } from '../site/export.js';
 import { roundEncounters } from '../site/encounters.js';
 import { Frames, playbackWindow, roundWindows } from '../site/replay.js';
-import { matchPlayerStats } from '../site/player-stats.js';
+import {
+  filterSwings,
+  matchPlayerStats,
+  swingRoster,
+} from '../site/player-stats.js';
 import { matchScoreboard, roundPhases } from '../site/scoreboard.js';
 import { RoundEffects } from '../site/effects.js';
 import {
@@ -378,10 +382,8 @@ assert.equal(shared.get('helperA').get(2).bomb_wpa, full / 8);
 assert.equal(shared.get('helperB').get(2).bomb_wpa, (full * 3) / 8);
 assert.equal(plantOnly({ mixed_combat: true }).size, 0);
 assert.equal(plantOnly({ actor_id: null }).size, 0);
-assert.equal(
-  matchPlayerStats(meta, rounds, frames, score).players.get(player.id).wpa,
-  null,
-);
+const unscored = matchPlayerStats(meta, rounds, frames, score);
+assert.equal(unscored.players.get(player.id).wpa, null);
 assert.deepEqual(
   [zywoo.ct.rounds, zywoo.ct.kills, zywoo.ct.trades, zywoo.ct.multi],
   [12, 15, 1, 4],
@@ -469,7 +471,111 @@ for (const [i, s] of table.swings.entries()) {
   );
   if (s.ending) assert.equal(s.after, 1);
 }
-assert.deepEqual(matchPlayerStats(meta, rounds, frames, score).swings, []);
+// Every kill and plant remains watchable, including when predictions fail.
+for (const { swings } of [table, unscored]) {
+  assert.equal(filterSwings(swings, 'both').length, 130);
+  assert.equal(filterSwings(swings, 'kill').length, 123);
+  assert.equal(filterSwings(swings, 'finish_plant').length, 7);
+  for (const [i, round] of rounds.entries()) {
+    const expected = round.events.filter((e) =>
+      ['kill', 'finish_plant'].includes(e.kind),
+    );
+    const actual = filterSwings(swings, 'both', i)
+      .sort((a, b) => a.tick - b.tick)
+      .flatMap((row) => row.events);
+    assert.deepEqual(actual, expected);
+  }
+}
+assert.ok(unscored.swings.every((s) => s.gain === null));
+assert.ok(filterSwings(table.swings, 'all').some((s) => !s.events.length));
+
+// Follow a player across halftime and match the role on each event.
+const swingPlayers = swingRoster(table.teams, table.swings);
+assert.equal(swingPlayers.length, 10);
+const mezii = swingPlayers.find((p) => p.name === 'mezii').id;
+for (const { swings } of [table, unscored]) {
+  const forPlayer = (kind, round) => filterSwings(swings, kind, round, mezii);
+  assert.equal(forPlayer('both').length, 23);
+  assert.equal(forPlayer('kill').length, 12);
+  assert.equal(forPlayer('death').length, 9);
+  assert.equal(forPlayer('finish_plant').length, 2);
+  assert.deepEqual(
+    forPlayer('finish_plant', 14).map((s) => s.tick),
+    [122600],
+  );
+  assert.equal(forPlayer('finish_plant', 0).length, 0);
+  for (const { id } of swingPlayers) {
+    const expected = rounds.flatMap((round) =>
+      round.events.filter(
+        (e) =>
+          (e.kind === 'kill' && (e.actor_id === id || e.target_id === id)) ||
+          (e.kind === 'finish_plant' && e.actor_id === id),
+      ),
+    );
+    const actual = filterSwings(swings, 'both', null, id)
+      .sort((a, b) => a.tick - b.tick)
+      .flatMap((s) => s.events);
+    assert.deepEqual(actual, expected);
+  }
+}
+const involvement = filterSwings(table.swings, 'all', null, mezii);
+assert.ok(involvement.some((s) => !s.events.length && s.pairs.length));
+assert.ok(
+  involvement.every(
+    (s) =>
+      s.events.some((e) => e.actor_id === mezii || e.target_id === mezii) ||
+      s.pairs.some((p) => p.attacker === mezii || p.victim === mezii),
+  ),
+);
+const simultaneousEvents = [
+  {
+    index: 0,
+    tick: 1,
+    events: [
+      {
+        kind: 'kill',
+        actor_id: 'a',
+        actor: 'Same',
+        target_id: 'b',
+        target: 'Same',
+      },
+      { kind: 'finish_plant', actor_id: 'c' },
+    ],
+  },
+];
+assert.equal(filterSwings(simultaneousEvents, 'kill', 0, 'b').length, 0);
+assert.equal(filterSwings(simultaneousEvents, 'death', 0, 'a').length, 0);
+assert.equal(
+  filterSwings(simultaneousEvents, 'finish_plant', 0, 'a').length,
+  0,
+);
+assert.equal(
+  filterSwings(simultaneousEvents, 'both', 0, 'c')[0].events.length,
+  1,
+);
+
+// A kill and plant on the same tick share a replay, even at zero change.
+const flat = { intercept: 0, coefficients: {} };
+const mixed = rounds.map((round) =>
+  round === plantedRound
+    ? {
+        ...round,
+        events: [...round.events, { kind: 'kill', tick: plant.tick }],
+      }
+    : round,
+);
+const unchanged = matchPlayerStats(meta, mixed, frames, score, {
+  phases: { bomb_planted: flat, bomb_not_planted: flat },
+});
+const sharedTick = filterSwings(unchanged.swings, 'both').filter(
+  (s) => s.tick === plant.tick,
+);
+assert.equal(sharedTick.length, 1);
+assert.equal(sharedTick[0].gain, 0);
+assert.deepEqual(
+  sharedTick[0].events.map((e) => e.kind),
+  ['finish_plant', 'kill'],
+);
 for (const scope of ['match', 'ct', 't']) {
   const rows = playerRows(score.names, table.teams, scope, [
     'kills',

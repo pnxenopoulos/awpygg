@@ -629,11 +629,27 @@
         hidden
       >
         <div class="stats-bar">
-          <h2>Biggest swings</h2>
-          <label class="encounter-filter">
-            Round
-            <select id="swing-round"></select>
-          </label>
+          <h2>Win probability swings</h2>
+          <div class="stats-controls">
+            <label class="encounter-filter">
+              Player
+              <select id="swing-player"></select>
+            </label>
+            <label class="encounter-filter">
+              Event
+              <select id="swing-event">
+                <option value="both">Kills &amp; plants</option>
+                <option value="kill">Kills</option>
+                <option value="death" hidden disabled>Deaths</option>
+                <option value="finish_plant">Bomb plants</option>
+                <option value="all">All events</option>
+              </select>
+            </label>
+            <label class="encounter-filter">
+              Round
+              <select id="swing-round"></select>
+            </label>
+          </div>
         </div>
         <p id="swing-count" role="status"></p>
         <ol id="swing-list"></ol>

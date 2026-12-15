@@ -52,6 +52,69 @@ function countRound(stats, line) {
   stats.kast = (100 * stats.kastRounds) / stats.rounds;
 }
 
+// Match the replay's bot identities when Steam IDs are absent.
+function eventId(id, name) {
+  return id && id !== '0' ? id : name ? 'bot/' + name : null;
+}
+
+export function swingRoster(teams, swings) {
+  const players = new Map();
+  for (const [team, rows] of teams.entries()) {
+    for (const { id, name } of rows) {
+      if (!players.has(id)) players.set(id, { id, name, team });
+    }
+  }
+  // A knife round or a late substitution can have events without a stats row.
+  for (const { events } of swings) {
+    for (const e of events) {
+      for (const [id, name] of [
+        [e.actor_id, e.actor],
+        [e.target_id, e.target],
+      ]) {
+        if (id && id !== '0' && !players.has(id))
+          players.set(id, { id, name: name || id, team: null });
+      }
+    }
+  }
+  return [...players.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function filterSwings(swings, kind, roundIndex, playerId) {
+  const rows = [];
+  for (const row of swings) {
+    if (roundIndex != null && row.index !== roundIndex) continue;
+    if (!playerId && kind === 'all') {
+      rows.push(row);
+      continue;
+    }
+    // Match the role and event together. Two different players can make
+    // a kill and a plant on the same tick, which has just one team swing.
+    const events = row.events.filter((e) => {
+      const actor = !playerId || eventId(e.actor_id, e.actor) === playerId;
+      if (e.kind === 'kill') {
+        const victim = !playerId || eventId(e.target_id, e.target) === playerId;
+        if (kind === 'kill') return actor;
+        if (kind === 'death') return victim;
+        return (kind === 'both' || kind === 'all') && (actor || victim);
+      }
+      return (
+        actor &&
+        (kind === 'all' ||
+          kind === e.kind ||
+          (kind === 'both' && e.kind === 'finish_plant'))
+      );
+    });
+    const pairs =
+      kind === 'all'
+        ? row.pairs?.filter(
+            (p) => p.attacker === playerId || p.victim === playerId,
+          )
+        : null;
+    if (events.length || pairs?.length) rows.push({ ...row, events, pairs });
+  }
+  return rows;
+}
+
 export function matchPlayerStats(
   metadata,
   rounds,
@@ -64,6 +127,23 @@ export function matchPlayerStats(
   const players = new Map();
   const swings = [];
   for (const [index, round] of rounds.entries()) {
+    // Keep the replay events even if the model can't score this tick. Events
+    // on the same tick share a single probability change.
+    const byTick = new Map();
+    function swingAt(tick) {
+      if (!byTick.has(tick)) {
+        const row = { index, tick, events: [], gain: null };
+        byTick.set(tick, row);
+        swings.push(row);
+      }
+      return byTick.get(tick);
+    }
+    if (round.lo <= round.hi) {
+      for (const event of round.events) {
+        if (['kill', 'finish_plant', 'defuse'].includes(event.kind))
+          swingAt(event.tick).events.push(event);
+      }
+    }
     if (round.is_knife_round) continue;
     const credits = roundWpa(
       model,
@@ -71,20 +151,22 @@ export function matchPlayerStats(
       frames,
       round,
       metadata.rate || 64,
-      (swing) => {
-        const { before, after } = swing;
-        const side = after > before ? 3 : 2;
-        swings.push({
-          index,
-          tick: swing.tick,
-          ending: swing.ending,
-          side,
-          before: side === 3 ? before : 1 - before,
-          after: side === 3 ? after : 1 - after,
-          gain: Math.abs(after - before),
-        });
+      ({ tick, before, after, ending }) => {
+        if (before === after && !byTick.has(tick)) return;
+        const row = swingAt(tick);
+        row.ending = ending;
+        row.gain = Math.abs(after - before);
+        if (row.gain > 0) {
+          row.side = after > before ? 3 : 2;
+          row.before = row.side === 3 ? before : 1 - before;
+          row.after = row.side === 3 ? after : 1 - after;
+        }
       },
     );
+    for (const { tick, pairs } of round.attacks ?? []) {
+      const swing = byTick.get(tick);
+      if (swing) swing.pairs = pairs;
+    }
     const { roster, teamsBySide } = scoreboard.rows[index];
     const participants = new Map();
     // Include quiet survivors and substitutions, even without a combat event.
@@ -130,6 +212,9 @@ export function matchPlayerStats(
       }
     }
   }
-  swings.sort((a, b) => b.gain - a.gain);
+  swings.sort(
+    (a, b) =>
+      (b.gain ?? -1) - (a.gain ?? -1) || a.index - b.index || a.tick - b.tick,
+  );
   return { teams: teams.map((team) => [...team.values()]), players, swings };
 }

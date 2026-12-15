@@ -2429,6 +2429,12 @@ dialog::backdrop {
   border: 1px solid var(--line);
   border-radius: 4px;
 }
+#swing-player {
+  max-width: min(15rem, 60vw);
+}
+#swings-panel .stats-controls {
+  align-items: center;
+}
 #swing-count,
 #encounter-count {
   margin: 10px 14px;

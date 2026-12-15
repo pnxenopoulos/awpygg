@@ -15,7 +15,7 @@ import {
   fetchProbabilityModel,
   roundProbabilities,
 } from './win-probability.js';
-import { matchPlayerStats } from './player-stats.js';
+import { filterSwings, matchPlayerStats, swingRoster } from './player-stats.js';
 import { StatsTable, formatPlayerStat, wpaField } from './stats-table.js';
 import { attachTooltip } from './tooltip.js';
 import { Radar } from './radar.js';
@@ -246,6 +246,9 @@ async function showMatch(meta, buffer, fileName, token) {
       return option;
     }),
   );
+  setSwingPlayers(names);
+  $('swing-event').value = 'both';
+  $('swing-list').replaceChildren();
   $('swing-round').replaceChildren(
     new Option('All rounds', ''),
     ...Array.from($('encounter-round').options, (option) =>
@@ -1100,12 +1103,44 @@ $('encounter-round').onchange = (event) => {
   showEncounters();
 };
 
-function swingLabel({ index, tick, ending }) {
-  const r = rounds[index];
-  if (ending === 'explosion') return 'Bomb exploded';
-  if (ending === 'clock') return 'Time expired';
-  const events = r.events.filter((e) => e.tick === tick);
+function setSwingPlayers(names) {
+  const groups = [...names, 'Other players'].map((name) => {
+    const group = el('optgroup');
+    group.label = name;
+    return group;
+  });
+  const players = swingRoster(playerStats.teams, playerStats.swings);
+  for (const { id, name, team } of players) {
+    const duplicate = players.some(
+      (p) => p.id !== id && p.team === team && p.name === name,
+    );
+    const label = duplicate
+      ? name + ' · ' + (id.startsWith('bot/') ? 'Bot' : id)
+      : name;
+    groups[team ?? names.length].append(new Option(label, id));
+  }
+  $('swing-player').replaceChildren(
+    new Option('All players', ''),
+    ...groups.filter((group) => group.childElementCount),
+  );
+  updateSwingTypes();
+}
+
+function updateSwingTypes() {
+  const selectedPlayer = !!$('swing-player').value;
+  const types = $('swing-event');
+  types.querySelector('[value="both"]').textContent = selectedPlayer
+    ? 'Kills, deaths & plants'
+    : 'Kills & plants';
+  if (!selectedPlayer && types.value === 'death') types.value = 'both';
+  const death = types.querySelector('[value="death"]');
+  death.hidden = death.disabled = !selectedPlayer;
+}
+
+function swingLabel({ index, ending, events, pairs = [] }) {
   const labels = [];
+  if (ending === 'explosion') labels.push('Bomb exploded');
+  if (ending === 'clock') labels.push('Time expired');
   for (const e of events) {
     if (e.kind === 'kill')
       labels.push((e.actor || 'World') + ' killed ' + (e.target || 'a player'));
@@ -1116,69 +1151,85 @@ function swingLabel({ index, tick, ending }) {
     if (e.kind === 'defuse') labels.push((e.actor || 'CT') + ' defused');
   }
   if (labels.length) return labels.join(' · ');
-  const pairs = r.attacks?.find((a) => a.tick === tick)?.pairs ?? [];
-  if (pairs.length !== 1) return 'Damage exchange';
-  const { attacker, victim } = pairs[0];
+  if (!pairs?.length) return 'Damage exchange';
   const name = (id) =>
     metadata.round_stats[index]?.[id]?.name ||
     matchScore.rows[index].roster.find((p) => p.id === id)?.name ||
     'Player';
-  return name(attacker) + ' damaged ' + name(victim);
+  return [
+    ...new Set(
+      pairs.map(
+        ({ attacker, victim }) => name(attacker) + ' damaged ' + name(victim),
+      ),
+    ),
+  ].join(' · ');
 }
 
 function showSwings() {
-  const filter = $('swing-round').value;
-  const swings = playerStats.swings
-    .filter((s) => !filter || s.index === Number(filter))
-    .slice(0, 10);
-  $('swing-count').textContent = !winModel
-    ? 'The win probability model is unavailable.'
-    : !swings.length
-      ? 'No scored events for this selection.'
-      : 'Gains in round win probability are shown in percentage points. Select Watch to replay the last 3 seconds before each event.';
+  const roundFilter = $('swing-round').value;
+  const swings = filterSwings(
+    playerStats.swings,
+    $('swing-event').value,
+    roundFilter === '' ? null : Number(roundFilter),
+    $('swing-player').value,
+  );
+  const count = swings.length;
+  const description = !winModel
+    ? 'Win probability estimates are unavailable.'
+    : 'Ranked by win probability gained in percentage points (pp).';
+  $('swing-count').textContent = count
+    ? count + (count === 1 ? ' replay' : ' replays') + ' · ' + description
+    : 'No matching events in this selection.';
   const list = $('swing-list');
+  list.scrollTop = 0;
   list.replaceChildren();
   const pct = (p) => (100 * p).toFixed(1) + '%';
   for (const swing of swings) {
     const { index, tick, side, before, after, gain } = swing;
     const r = rounds[index];
-    const team = matchScore.rows[index].teamsBySide[side - 2];
-    const color = side === 3 ? 'ct' : 't';
+    const start = r.freeze_end_tick ?? r.start;
     const row = el('li');
     const button = el('button', 'encounter-row');
     button.type = 'button';
     const when = el(
       'span',
       'encounter-time',
-      'R' + r.round_num + ' · ' + timecode((tick - r.freeze_end_tick) / rate()),
+      'R' + r.round_num + ' · ' + timecode((tick - start) / rate()),
     );
     when.append(el('small', '', 'Tick ' + tick.toLocaleString('en-US')));
     const detail = el('span', 'encounter-players');
-    detail.append(
-      el(
-        'strong',
-        color,
-        shortTeam(matchScore.names[team]) + ' · ' + sideName(side),
-      ),
-      el('span', '', swingLabel(swing)),
-    );
-    const odds = el(
-      'span',
-      'encounter-result',
-      pct(before) + ' → ' + pct(after),
-    );
-    odds.append(
-      el(
-        'strong',
-        'swing-gain ' + color,
-        '+' + (100 * gain).toFixed(1) + ' pp',
-      ),
-    );
+    const odds = el('span', 'encounter-result');
+    if (gain > 0) {
+      const team = matchScore.rows[index].teamsBySide[side - 2];
+      const color = side === 3 ? 'ct' : 't';
+      detail.append(
+        el(
+          'strong',
+          color,
+          shortTeam(matchScore.names[team]) + ' · ' + sideName(side),
+        ),
+      );
+      const points = gain * 100;
+      odds.append(
+        pct(before) + ' → ' + pct(after),
+        el(
+          'strong',
+          'swing-gain ' + color,
+          (points < 0.05 ? '<0.1' : '+' + points.toFixed(1)) + ' pp',
+        ),
+      );
+    } else {
+      odds.textContent = gain === 0 ? 'No change' : 'No estimate';
+    }
+    detail.append(el('span', '', swingLabel(swing)));
     button.append(when, detail, odds, el('span', 'encounter-jump', 'Watch →'));
     button.onclick = () => {
       setMatchTab('demo');
+      if (tick < start) showFreeze = true;
       chooseRound(index);
-      seekTick(Math.max(r.freeze_end_tick, tick - Math.round(3 * rate())));
+      seekTick(
+        Math.max(tick < start ? r.start : start, tick - Math.round(3 * rate())),
+      );
       $('stage').focus({ preventScroll: true });
       $('map-panel').scrollIntoView({ block: 'nearest' });
       if (frameIndex < r.hi) togglePlayback();
@@ -1187,7 +1238,11 @@ function showSwings() {
     list.append(row);
   }
 }
-$('swing-round').onchange = showSwings;
+$('swing-player').onchange = () => {
+  updateSwingTypes();
+  showSwings();
+};
+$('swing-event').onchange = $('swing-round').onchange = showSwings;
 
 const matchTabs = ['demo', 'stats', 'encounters', 'swings'];
 function setMatchTab(view) {
@@ -1200,7 +1255,8 @@ function setMatchTab(view) {
   }
   if (view !== 'demo') stopPlayback();
   if (view === 'encounters') showEncounters();
-  if (view === 'swings') showSwings();
+  // Keep the list and scroll position when returning from Watch.
+  if (view === 'swings' && !$('swing-list').childElementCount) showSwings();
 }
 for (const [index, name] of matchTabs.entries()) {
   const tab = $(name + '-tab');

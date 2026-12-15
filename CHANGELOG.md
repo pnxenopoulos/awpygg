@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 — 2026-12-14
+
+- Swings now lists every kill and bomb plant. Choose a player to review their kills, deaths and plants together or filter by event and round. All events also includes damage and round endings.
+- Watch an event even when the model has no estimate. Returning to Swings keeps your filters and scroll position.
+- The viewer now loads matching versions of its scripts, styles and parser so a cached script from an earlier release cannot leave new tabs unresponsive.
+
 ## 0.6.0 — 2026-12-14
 
 - Open Swings to see the ten largest gains in win probability across the match or in one round. Watch starts playback up to three seconds before the event.

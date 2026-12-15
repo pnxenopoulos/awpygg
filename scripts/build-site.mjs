@@ -1,4 +1,5 @@
-import { cp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { cp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -56,4 +57,27 @@ await writeFile(
   join(dist, 'changelog.html'),
   changelog.replace('{{releases}}', () => notes),
 );
+
+// A cached entry point or dependency can leave new tabs without handlers.
+// Use the same content-derived cache key for the whole module graph, including
+// worker imports and wasm-bindgen's binary URL. Keep the original relative paths.
+const files = (await readdir(dist, { recursive: true }))
+  .filter((file) => /\.(html|css|js|wasm)$/.test(file))
+  .sort();
+const digest = createHash('sha256');
+for (const file of files) {
+  digest.update(file).update(await readFile(join(dist, file)));
+}
+const revision = digest.digest('hex').slice(0, 12);
+for (const file of files) {
+  if (!/\.(html|js)$/.test(file)) continue;
+  const path = join(dist, file);
+  const source = await readFile(path, 'utf8');
+  const references = file.endsWith('.html')
+    ? /\b(?:href|src)=['"][\w./-]+\.(?:css|js)(?=['"])/g
+    : /\b(?:from\s+|import\s+|new URL\(\s*)['"][\w./-]+\.(?:js|wasm)(?=['"])/g;
+  const versioned = source.replace(references, '$&?v=' + revision);
+  if (versioned !== source) await writeFile(path, versioned);
+}
+
 console.log('Built awpy.gg v' + displayVersion(version) + ' in dist/');
