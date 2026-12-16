@@ -37,6 +37,22 @@ app.MapGet("/__cs2/scene", () => Results.Json(scene.Manifest));
 app.MapGet("/__cs2/blocks/{id:int}", (int id) => id >= 0 && id < scene.BlockCount
     ? Results.Bytes(scene.Block(id)) : Results.NotFound());
 
+// Load the two player rigs only on demand. A game update that changes
+// the models must not prevent the map viewer from starting.
+var players = new Lazy<ReplayModels?>(() =>
+{
+    try { return new ReplayModels(args[0]); }
+    catch (Exception error)
+    {
+        app.Logger.LogWarning(error, "Local CS2 players unavailable");
+        return null;
+    }
+});
+app.MapGet("/__cs2/players/scene", () => players.Value is { } models
+    ? Results.Json(models.Manifest) : Results.StatusCode(503));
+app.MapGet("/__cs2/players/blocks/{id:int}", (int id) => players.Value is { } models &&
+    id >= 0 && id < models.BlockCount ? Results.Bytes(models.Block(id)) : Results.NotFound());
+
 // Only this local server opts the viewer in. The normal static site never
 // queries localhost and the game directory is never a static file root.
 foreach (var path in new[] { "/", "/tools/map-viewer/" })

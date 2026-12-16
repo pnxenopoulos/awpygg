@@ -3,8 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { Frames } from '../site/replay.js';
 import { Figures } from '../site/map3d/players.js';
+import { motion, motionHistory } from '../site/map3d/animation.js';
 import {
-  decodeMesh, mapBounds, overview, pickSurface, playerView, project, projection, radians,
+  chaseView, decodeMesh, mapBounds, overview, pickSurface, playerView, project, projection, radians,
 } from '../site/map3d/scene.js';
 
 const asset = (name) => readFile(new URL('../dist/assets/' + name, import.meta.url));
@@ -68,7 +69,7 @@ function sample(rowBytes) {
   view.setUint16(start - 2, 1, true);
   view.setUint8(start + 2, 3);
   view.setUint8(start + 3, 100);
-  view.setUint8(start + 5, rowBytes === 38 ? 16 : 0);
+  view.setUint8(start + 5, rowBytes === 38 ? 16 | 32 | 64 : 0);
   view.setInt16(start + 18, rowBytes === 38 ? -8975 : -90, true);
   if (rowBytes === 38) view.setInt16(start + 36, -1375, true);
   return new Frames(buffer).read(0)[0];
@@ -78,6 +79,31 @@ assert.equal(old.pitch, 0);
 assert.equal(old.yaw, -Math.PI / 2);
 assert.deepEqual(old.target, [0, 0, 64]);
 const player = sample(38);
+assert.ok(player.walking && player.airborne && player.crouched);
+assert.ok(!sample(36).walking && !sample(36).airborne);
+const standing = { ...player, yaw: 0, flags: 0, crouched: false, airborne: false, walking: false };
+const stance = (changes, dt = 1 / 64) => motion({ ...standing, ...changes }, standing, dt);
+assert.equal(stance({}), 'rifle/idle');
+assert.equal(stance({ x: 3 }), 'rifle/run_n');
+assert.equal(stance({ x: 3, yaw: 90 }), 'rifle/run_e');
+assert.equal(stance({ y: 3, x: -3 }), 'rifle/run_sw');
+assert.equal(stance({ x: 1, y: 1, walking: true }), 'rifle/walk_nw');
+assert.equal(stance({ x: 3, walking: true }), 'rifle/walk_n');
+assert.equal(stance({ x: 3 }, 1 / 32), 'rifle/walk_n');
+assert.equal(stance({ x: 3 }, 0), 'rifle/idle');
+assert.equal(stance({ x: 1000 }), 'rifle/idle');
+assert.equal(stance({ x: 1, crouched: true }), 'rifle/crouch_n');
+assert.equal(stance({ weapon: 'knife', airborne: true }), 'knife/inair_stand');
+assert.equal(stance({ weapon: 'p', secondary: 'p', crouched: true }), 'pistol/idle_crouch');
+assert.equal(stance({ flags: 8, crouched: true }), 'rifle/defuse_crouch');
+const chase = chaseView({ indices: [] }, standing);
+assert.ok(chase.target[0] < -80 && chase.target[2] > 55);
+const wall = { vertices: [-20, -40, 0, -20, 40, 0, -20, 0, 100], indices: [0, 1, 2] };
+assert.equal(chaseView(wall, standing), null);
+const ticks = [200, 201, 202, 203, 204, 205];
+const history = motionHistory({ frames: { ticks, read: (i) => i }, index: 5, lo: 2, rate: 64 });
+assert.equal(history.elapsed, 1 / 64);
+assert.deepEqual(history.history.map((f) => f.players), [3, 2]);
 const pov = playerView(player);
 assert.equal(pov.pitch, -13.75 * radians);
 assert.equal(pov.yaw, -89.75 * radians);

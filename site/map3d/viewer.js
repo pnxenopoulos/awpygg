@@ -1,5 +1,5 @@
 import {
-  basis, decodeMesh, mapBounds, offset, pickSurface, playerView, project, projection, radians, sceneUniforms,
+  basis, chaseView, decodeMesh, mapBounds, offset, pickSurface, playerView, project, projection, radians, sceneUniforms,
 } from './scene.js';
 import { CameraControls } from './controls.js';
 import { placeLabel } from '../map-labels.js';
@@ -55,7 +55,12 @@ const template = `
     </div>
     <p class="scene-message" role="status" hidden></p>
   </div>
-  <div class="scene-footer"><span></span><small></small></div>
+  <div class="scene-footer">
+    <span></span>
+    <label class="scene-chase" hidden><input type="checkbox" /> Third person</label>
+    <label class="scene-players" hidden><input type="checkbox" /><span></span></label>
+    <small></small>
+  </div>
 `;
 
 export class MapViewer {
@@ -63,8 +68,9 @@ export class MapViewer {
   players = [];
   tags = new Map();
 
-  constructor(root) {
+  constructor(root, { replay = false } = {}) {
     this.root = root;
+    this.replay = replay;
     root.innerHTML = template;
     const get = (selector) => root.querySelector(selector);
     this.viewport = get('.scene-viewport');
@@ -79,6 +85,17 @@ export class MapViewer {
     this.north = get('.scene-north svg');
     this.message = get('.scene-message');
     this.help = get('.scene-footer span');
+    this.chase = get('.scene-chase input');
+    this.chase.onchange = () => {
+      this.updateHelp();
+      this.redraw();
+    };
+    this.playerLabel = get('.scene-players');
+    this.playerToggle = get('.scene-players input');
+    this.playerToggle.onchange = () => {
+      this.updateHelp();
+      this.redraw();
+    };
     this.info = get('small');
     this.camera.onchange = () => {
       if (!this.flyTo(this.camera.value)) this.changeCamera();
@@ -108,6 +125,7 @@ export class MapViewer {
   }
 
   clear(text) {
+    this.cancelPlayers();
     this.cancelSurface();
     this.loadId = Symbol();
     this.root.classList.add('scene-loading');
@@ -119,6 +137,7 @@ export class MapViewer {
 
   async recover(node) {
     if (this.canvas !== node) return;
+    this.cancelPlayers();
     this.cancelSurface();
     this.renderer = null;
     this.status('Switching to WebGL 2…');
@@ -205,7 +224,8 @@ export class MapViewer {
     this.renderer.upload(this.mesh);
     if (this.local) this.camera.append(this.places);
     else this.places.remove();
-    this.root.classList.toggle('local-scene', !!this.local);
+    const localPlayers = this.replay && this.renderer.supportsCS2;
+    this.root.classList.toggle('local-scene', !!(this.local || localPlayers));
     this.surface.hidden = !this.local;
     this.surface.disabled = !this.renderer.supportsCS2;
     this.surface.value = this.local && this.renderer.supportsCS2 ? 'cs2' : 'mesh';
@@ -213,6 +233,42 @@ export class MapViewer {
     this.status('');
     this.reset();
     this.changeSurface();
+    if (localPlayers) this.loadPlayers();
+  }
+
+  cancelPlayers() {
+    this.playerRequest?.abort();
+    this.renderer?.unloadPlayers?.();
+    this.playerLabel.hidden = true;
+    this.playerToggle.checked = false;
+    this.chase.checked = false;
+    this.chase.parentElement.hidden = true;
+  }
+
+  async loadPlayers() {
+    this.playerRequest = new AbortController();
+    const { signal } = this.playerRequest;
+    const text = this.playerLabel.querySelector('span');
+    this.playerToggle.disabled = true;
+    this.playerLabel.hidden = false;
+    text.textContent = 'Loading CS2 players…';
+    try {
+      await this.renderer.loadPlayers(signal);
+      if (signal.aborted) return;
+      this.playerToggle.disabled = false;
+      this.playerToggle.checked = true;
+      text.textContent = 'CS2 players';
+      this.playerLabel.title = 'Phoenix and SAS with estimated poses from local CS2 animations';
+      this.updateHelp();
+      this.redraw();
+    } catch (error) {
+      if (signal.aborted) return;
+      this.cancelPlayers();
+      this.playerLabel.hidden = false;
+      text.textContent = 'CS2 players unavailable';
+      this.playerLabel.title = 'Showing simplified players';
+      console.warn('Using simplified players.', error);
+    }
   }
 
   cancelSurface() {
@@ -291,21 +347,30 @@ export class MapViewer {
     this.cut.parentElement.hidden = mode === 'pov';
     for (const button of this.zoomButtons) button.hidden = mode === 'pov';
     this.markers.hidden = mode !== 'orbit';
-    this.help.textContent = mode === 'pov'
-      ? 'Approximate POV · Simplified players · No smoke or flashes'
-      : mode === 'fly'
-        ? 'Drag to look · WASD to fly · Q/E down/up · Shift for speed'
-        : 'Drag to orbit · Shift-drag or two fingers to pan · Scroll or pinch to zoom · Double-click a floor to fly';
+    this.updateHelp();
     if (focus) this.canvas.focus({ preventScroll: true });
     this.redraw();
   }
 
+  updateHelp() {
+    const mode = this.controls.mode;
+    const figures = this.playerToggle.checked ? 'Estimated poses' : 'Simplified players';
+    this.chase.parentElement.hidden = mode !== 'pov' || !this.playerToggle.checked;
+    const follow = this.playerToggle.checked && this.chase.checked;
+    this.help.textContent = mode === 'pov'
+      ? follow ? 'Estimated poses · POV near walls' : 'Approximate POV · ' + figures + ' · No smoke or flashes'
+      : mode === 'fly'
+        ? 'Drag to look · WASD to fly · Q/E down/up · Shift for speed'
+        : 'Drag to orbit · Shift-drag or two fingers to pan · Scroll or pinch to zoom · Double-click a floor to fly';
+  }
+
   // Only update the player list when participants change. A dead player's
   // option stays selected while seeking so the POV returns on a live frame.
-  setFrame(players, previous = [], time = 0, selected = null) {
+  setFrame(players, previous = [], time = 0, selected = null, timeline = null) {
     this.players = players;
     this.previous = previous;
     this.time = time;
+    this.timeline = timeline;
     for (const [id, tag] of this.tags) {
       if (players.some((p) => p.id === id)) continue;
       tag.button.remove();
@@ -388,7 +453,8 @@ export class MapViewer {
         return;
       }
       if (!this.message.hidden) this.status('');
-      const camera = pov ? playerView(player) : this.controls.camera;
+      const chase = pov && this.playerToggle.checked && this.chase.checked && chaseView(this.mesh, player);
+      const camera = chase || (pov ? playerView(player) : this.controls.camera);
       const view = projection(camera, w / h, this.bounds.span);
       this.scene.set(view);
       const eye = offset(camera.target, basis(camera.yaw, camera.pitch).forward, -camera.distance);
@@ -396,8 +462,11 @@ export class MapViewer {
       this.scene[35] = pov || this.cut.value === this.cut.max ? 1e9 : Number(this.cut.value);
       this.north.style.transform = 'rotate(' + (camera.yaw - Math.PI / 2) + 'rad)';
       if (this.controls.mode === 'orbit') this.drawLabels(view, w, h);
-      const actors = this.figures.build(this.players, this.previous, this.time, player?.id, this.scene[35]);
-      this.renderer.draw(this.scene, actors);
+      const { players, previous, time, timeline } = this;
+      const cut = this.scene[35];
+      if (this.playerToggle.checked)
+        this.renderer.draw(this.scene, [], { players, previous, time, timeline, pov: chase ? null : player?.id, cut });
+      else this.renderer.draw(this.scene, this.figures.build(players, previous, time, player?.id, cut));
     });
   }
 }

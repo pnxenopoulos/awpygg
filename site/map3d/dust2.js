@@ -1,3 +1,5 @@
+import { local, localResources } from './local-buffers.js';
+import { projection } from './scene.js';
 import { dustShader } from './dust2-shader.js';
 
 const vertexStride = 40;
@@ -5,12 +7,6 @@ const layout = ['float32x3', 'float32x2', 'snorm8x4', 'snorm8x4', 'unorm16x2', '
 const attributes = layout.map((format, shaderLocation) => ({
   format, shaderLocation, offset: [0, 12, 20, 24, 28, 32, 36][shaderLocation],
 }));
-
-async function local(path, signal) {
-  const response = await fetch('/__cs2/' + path, { signal, mode: 'same-origin', cache: 'no-store' });
-  if (!response.ok) throw Error('Local CS2 data unavailable.');
-  return response;
-}
 
 // Plane tests keep off-screen props out of the draw list during first-person playback.
 function planes(view) {
@@ -27,24 +23,8 @@ function visible(frustum, box) {
     x * box[x < 0 ? 0 : 3] + y * box[y < 0 ? 1 : 4] + z * box[z < 0 ? 2 : 5] + d >= 0);
 }
 
-export async function prepareDust(device, format, scene, signal, progress) {
-  const resources = [];
-  const keep = (resource) => { resources.push(resource); return resource; };
-  const destroy = () => { for (const r of resources) r.destroy(); };
-  const buffer = (size, usage) =>
-    keep(device.createBuffer({ size, usage: usage | GPUBufferUsage.COPY_DST }));
-  function uniform(values) {
-    const data = new Float32Array(values);
-    const result = buffer(data.byteLength, GPUBufferUsage.UNIFORM);
-    device.queue.writeBuffer(result, 0, data);
-    return { buffer: result };
-  }
-  function texture(width, height, format, levels = 1, layers = 1) {
-    return keep(device.createTexture({
-      size: [width, height, layers], format, mipLevelCount: levels,
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-    }));
-  }
+export async function prepareDust(device, format, scene, shadow, sampler, signal, progress) {
+  const { uniform, texture, upload, destroy } = localResources(device);
   function solid(...pixel) {
     const image = texture(1, 1, 'rgba8unorm');
     device.queue.writeTexture({ texture: image }, new Uint8Array(pixel), {}, [1, 1]);
@@ -82,67 +62,8 @@ export async function prepareDust(device, format, scene, signal, progress) {
       multisample: { count: 4 },
     });
     const [single, double] = await Promise.all([surface('back'), surface('none')]);
-    const { materials, textures, sun, sizes } = data;
-    const total = sizes.reduce((a, b) => a + b, 0);
-    let received = 0;
-    const assignments = sizes.map(() => []);
-    const views = [];
-    const colors = new Set(materials.flatMap((m) => [m.color, m.color2]));
-    textures.forEach(({ block, offset, width, height, format, levels, layers }, id) => {
-      assignments[block].push((bytes) => {
-        // BC mips contain 4x4 blocks, with eight bytes for BC1/BC4 and 16 otherwise.
-        const bc = format.startsWith('bc');
-        const stride = bc ? (/^bc[14]/.test(format) ? 8 : 16) : 4;
-        // Stack the six directions vertically in each Z slice. A 2D array
-        // can sample BC data without requiring compressed 3D textures.
-        const faces = id === data.probeLight ? 6 : 1;
-        const depth = layers / faces;
-        const image = texture(width, height * faces, format + (colors.has(id) ? '-srgb' : ''), levels.length, depth);
-        for (const [mipLevel, length] of levels.entries()) {
-          const w = width >> mipLevel, h = height >> mipLevel;
-          const bytesPerRow = stride * (bc ? w / 4 : w);
-          const rowsPerImage = bc ? h / 4 : h;
-          if (length !== bytesPerRow * rowsPerImage * layers || offset + length > bytes.byteLength)
-            throw Error('Invalid CS2 texture dimensions.');
-          for (let face = 0; face < faces; face++) {
-            device.queue.writeTexture({ texture: image, mipLevel, origin: [0, face * h, 0] }, bytes,
-              { offset, bytesPerRow, rowsPerImage }, [w, h, depth]);
-            offset += length / faces;
-          }
-        }
-        views[id] = image.createView({ dimension: id === data.sky ? 'cube' : depth > 1 ? '2d-array' : '2d' });
-      });
-    });
-    function geometry(ids, size, usage) {
-      const gpu = buffer(size, usage);
-      let written = 0;
-      for (const id of ids) {
-        const start = written;
-        assignments[id].push((bytes) => device.queue.writeBuffer(gpu, start, bytes));
-        written += sizes[id];
-      }
-      if (written !== size) throw Error('Invalid Dust II geometry length.');
-      return gpu;
-    }
-    const vertices = geometry(data.vertices, data.vertexCount * vertexStride, GPUBufferUsage.VERTEX);
-    const indices = geometry(data.indices, data.indexCount * 4, GPUBufferUsage.INDEX);
-
-    // Bound in-flight allocations even when the GPU is slower than localhost.
-    let next = 0;
-    async function load() {
-      while (next < sizes.length) {
-        const i = next++;
-        const bytes = await (await local('blocks/' + i, signal)).arrayBuffer();
-        signal.throwIfAborted();
-        if (bytes.byteLength !== sizes[i]) throw Error('Incomplete CS2 scene data.');
-        for (const write of assignments[i]) write(bytes);
-        received += sizes[i];
-        progress(Math.floor(100 * received / total));
-        await device.queue.onSubmittedWorkDone();
-      }
-    }
-    await Promise.all([load(), load(), load()]);
-    signal.throwIfAborted();
+    const { materials, sun } = data;
+    const { vertices, indices, views } = await upload(data, vertexStride, signal, '', progress);
     const bind = (pipeline, group, entries) => device.createBindGroup({
       layout: pipeline.getBindGroupLayout(group),
       entries: entries.map((resource, binding) => ({ binding, resource })),
@@ -155,8 +76,8 @@ export async function prepareDust(device, format, scene, signal, progress) {
       entries: [
         { binding: 0, resource: { buffer: scene } },
         { binding: 3, resource: atlas },
-        { binding: 10, resource: views[data.sky] },
-        { binding: 11, resource: uniform([data.skyExposure]) },
+        { binding: 15, resource: views[data.sky] },
+        { binding: 16, resource: uniform([data.skyExposure]) },
       ],
     });
     const probes = new Float32Array(64 * 16);
@@ -167,7 +88,7 @@ export async function prepareDust(device, format, scene, signal, progress) {
         minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 4 }),
       atlas,
       ...data.lightmaps.map((id) => views[id]),
-      views[data.probeLight], views[data.probeShadow], uniform(probes),
+      views[data.probeLight], views[data.probeShadow], uniform(probes), shadow, sampler,
     ];
     const worlds = new Map([single, double].map((p) => [p, bind(p, 0, globals)]));
     const white = solid(255, 255, 255, 255), black = solid(0, 0, 0, 255), flat = solid(128, 128, 255, 255);
@@ -179,8 +100,34 @@ export async function prepareDust(device, format, scene, signal, progress) {
     ]));
     const ordered = data.draws.sort((a, b) =>
       Number(materials[a.material].transparent) - Number(materials[b.material].transparent));
+    let casting = false;
     return {
       triangles: data.indexCount / 3,
+      // Moving players share the world's probe textures and sun settings.
+      globals,
+      playerShadows(models) {
+        if (casting !== (models.length > 0)) {
+          casting = !casting;
+          device.queue.writeBuffer(lighting.buffer, 36, new Float32Array([Number(casting)]));
+        }
+        if (!casting) return null;
+        // Fit the orthographic pass to the players. Static objects already
+        // have their own baked shadows in the level's direct-light atlas.
+        const target = ['x', 'y', 'z'].map((axis) => {
+          const positions = models.map(({ p }) => p[axis]);
+          return (Math.max(...positions) + Math.min(...positions)) / 2;
+        });
+        const radius = Math.max(...models.map(({ p }) =>
+          Math.hypot(p.x - target[0], p.y - target[1], p.z - target[2])));
+        const span = Math.max(512, 1.5 * (radius + 120));
+        const [x, y, z] = sun.direction;
+        return projection({ target, yaw: Math.atan2(-y, -x), pitch: Math.asin(z), distance: 2 * span }, 1, span, true);
+      },
+      probeAt({ x, y, z }) {
+        const i = data.probes.findIndex((p) => x >= p[0] && y >= p[1] && z >= p[2] &&
+          x <= p[4] && y <= p[5] && z <= p[6]);
+        return i < 0 ? data.probes.length - 1 : i;
+      },
       destroy,
       setMode(mode) {
         const value = { cs2: 0, albedo: 1, lighting: 2 }[mode];

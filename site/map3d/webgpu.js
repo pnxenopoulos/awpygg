@@ -1,5 +1,5 @@
-// Static geometry stays indexed on the GPU. Rebuild the sun depth map only
-// when the user changes the section height or switches maps.
+// Static geometry stays indexed on the GPU. The sun depth map is reusable
+// until the cut changes or animated players cast new shadows.
 const shader = `
 struct Scene {
   view: mat4x4f,
@@ -91,7 +91,7 @@ export async function webgpu(canvas, adapter, lost) {
     });
   }
   const sunGroup = bindings(sun), worldGroup = bindings(world), peopleGroup = bindings(people);
-  let color, depth, vertices, indices, players, count, previousCut, detailed;
+  let color, depth, vertices, indices, players, count, previousCut, detailed, agents;
   let inFlight = 0;
   function target(format) {
     return device.createTexture({
@@ -106,10 +106,24 @@ export async function webgpu(canvas, adapter, lost) {
     name: 'WebGPU',
     supportsCS2: bc,
     get busy() { return inFlight >= 2; },
+    async loadPlayers(signal) {
+      const { prepareAgents } = await import('./agents.js');
+      signal.throwIfAborted();
+      const models = await prepareAgents(device, format, uniforms, shadow, sampler, signal);
+      if (signal.aborted) {
+        models.destroy();
+        signal.throwIfAborted();
+      }
+      agents = models;
+    },
+    unloadPlayers() {
+      agents?.destroy();
+      agents = null;
+    },
     async loadCS2(signal, progress) {
       const { prepareDust } = await import('./dust2.js');
       signal.throwIfAborted();
-      const model = await prepareDust(device, format, uniforms, signal, progress);
+      const model = await prepareDust(device, format, uniforms, shadow, sampler, signal, progress);
       if (signal.aborted) {
         model.destroy();
         signal.throwIfAborted();
@@ -134,14 +148,18 @@ export async function webgpu(canvas, adapter, lost) {
       count = mesh.indices.length;
       previousCut = undefined;
     },
-    draw(scene, actors) {
+    draw(scene, actors, replay) {
       if (color?.width !== canvas.width || color.height !== canvas.height) {
         color?.destroy();
         depth?.destroy();
         color = target(format);
         depth = target(depthFormat);
       }
+      const models = replay && agents ? agents.pose(detailed, replay) : [];
+      const animated = models.length > 0;
+      const lightView = detailed?.playerShadows(models);
       device.queue.writeBuffer(uniforms, 0, scene);
+      if (lightView) device.queue.writeBuffer(uniforms, 64, lightView);
       const encoder = device.createCommandEncoder();
       function map(pass, pipeline, group) {
         pass.setPipeline(pipeline);
@@ -150,11 +168,12 @@ export async function webgpu(canvas, adapter, lost) {
         pass.setIndexBuffer(indices, 'uint32');
         pass.drawIndexed(count);
       }
-      if ((!detailed || actors.length) && previousCut !== scene[35]) {
+      if (animated || ((!detailed || actors.length) && previousCut !== scene[35])) {
         const pass = encoder.beginRenderPass({ colorAttachments: [], depthStencilAttachment: depthAttachment(shadow) });
-        map(pass, sun, sunGroup);
+        if (!lightView) map(pass, sun, sunGroup);
+        if (animated) agents.draw(pass, detailed, models, true);
         pass.end();
-        previousCut = scene[35];
+        previousCut = animated ? undefined : scene[35];
       }
       const pass = encoder.beginRenderPass({
         colorAttachments: [{
@@ -165,7 +184,8 @@ export async function webgpu(canvas, adapter, lost) {
       });
       if (detailed) detailed.draw(pass, scene);
       else map(pass, world, worldGroup);
-      if (actors.length) {
+      if (animated) agents.draw(pass, detailed, models);
+      else if (actors.length) {
         if (!players || players.size < actors.byteLength) {
           players?.destroy();
           players = buffer(actors.byteLength, GPUBufferUsage.VERTEX);
@@ -179,7 +199,7 @@ export async function webgpu(canvas, adapter, lost) {
       pass.end();
       device.queue.submit([encoder.finish()]);
       // Keep replay seeking responsive when a detailed frame is expensive.
-      if (detailed) {
+      if (detailed || animated) {
         inFlight++;
         device.queue.onSubmittedWorkDone().then(() => inFlight--, () => inFlight--);
       }

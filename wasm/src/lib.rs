@@ -403,7 +403,9 @@ impl Extend<PlayerState> for Chunk {
                     | (u8::from(s.has_defuser) << 1)
                     | (u8::from(s.has_helmet) << 2)
                     | (u8::from(s.is_defusing) << 3)
-                    | (u8::from(s.is_crouched) << 4),
+                    | (u8::from(s.is_crouched) << 4)
+                    | (u8::from(s.is_walking) << 5)
+                    | (u8::from(s.is_jumping) << 6),
             );
             // Retain the snapshot precision for the model's 3D bomb distances.
             for axis in [s.x, s.y, s.z] {
@@ -472,6 +474,8 @@ mod tests {
                     yaw: 270.25,
                     pitch: -13.75,
                     is_crouched: true,
+                    is_walking: true,
+                    is_jumping: true,
                     ..PlayerState::default()
                 }]);
             }
@@ -495,7 +499,7 @@ mod tests {
             assert_eq!(&row[..4], &(i as i32).to_le_bytes());
             assert_eq!(&row[4..6], &3_u16.to_le_bytes());
             for (slot, player) in row[6..].chunks_exact(38).enumerate() {
-                assert_eq!(player[5] & 16, 16);
+                assert_eq!(player[5] & 112, 112);
                 assert_eq!(&player[18..20], &(-8975_i16).to_le_bytes());
                 assert_eq!(&player[36..38], &(-1375_i16).to_le_bytes());
                 assert_eq!(&player[..2], &(slot as u16).to_le_bytes());

@@ -250,6 +250,18 @@
   font: 500 .72rem var(--mono);
   white-space: nowrap;
 }
+.scene-players:not([hidden]),
+.scene-chase:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.scene-players input,
+.scene-chase input {
+  accent-color: var(--gold);
+}
 #map-panel .scene-footer small {
   display: none;
 }

@@ -880,8 +880,10 @@ document.addEventListener('keydown', (e) => {
 });
 function updateScene() {
   if (scene.hidden || !mapViewer || loadedMesh !== mapMesh || frameIndex < 0) return;
-  const previous = frameIndex > round().lo ? frames.read(frameIndex - 1) : [];
-  mapViewer.setFrame(currentPlayers, previous, currentTick() / rate(), selected);
+  const prior = Math.max(round().lo, frameIndex - 1);
+  const previous = prior < frameIndex ? frames.read(prior) : [];
+  mapViewer.setFrame(currentPlayers, previous, currentTick() / rate(), selected,
+    { frames, index: frameIndex, lo: round().lo, rate: rate() });
 }
 function setMapView(use3d) {
   scene.hidden = !use3d;
@@ -896,7 +898,7 @@ $('view-3d').onclick = async () => {
   try {
     const { MapViewer } = await import('./map3d/viewer.js');
     if (scene.hidden) return;
-    mapViewer ??= new MapViewer(scene);
+    mapViewer ??= new MapViewer(scene, { replay: true });
     if (loadedMesh !== mapMesh) {
       loadedMesh = mapMesh;
       await mapViewer.load(mapMesh, transform, mapKey);

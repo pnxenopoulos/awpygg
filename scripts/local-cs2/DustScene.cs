@@ -11,19 +11,14 @@ using Material = ValveResourceFormat.ResourceTypes.Material;
 
 // This reader targets the static world in the installed CS2 Dust II package.
 // All data stays in process memory, including GPU-compressed texture mips.
-sealed class DustScene
+sealed class DustScene : LocalBuffers
 {
-    readonly List<MemoryStream> blocks = [];
-    readonly List<object> textures = [];
-    readonly Dictionary<string, int> textureIds = [];
-    readonly List<object> materials = [];
-    readonly Dictionary<string, int> materialIds = [];
     readonly HashSet<int> painted = [];
     readonly List<Batch> batches = [];
     readonly List<int> vertices = [], indices = [];
     readonly Probe[] probes;
     readonly Vector2 lightmapScale;
-    int vertexCount, indexCount, textureBlock = -1;
+    int vertexCount, indexCount;
 
     record Batch(int Material, int First, int Count, float[] Bounds, int Order, int Probe);
 
@@ -61,8 +56,6 @@ sealed class DustScene
         uint LightUV, uint Tint, uint Blend);
 
     public object Manifest { get; }
-    public int BlockCount => blocks.Count;
-    public ReadOnlyMemory<byte> Block(int i) => blocks[i].GetBuffer().AsMemory(0, (int)blocks[i].Length);
 
     public DustScene(string directory)
     {
@@ -127,69 +120,6 @@ sealed class DustScene
         };
         Console.WriteLine($"Dust II ready: {vertexCount:N0} vertices, {indexCount / 3:N0} triangles, " +
             $"{materials.Count} materials, {textures.Count} textures, {blocks.Sum(b => b.Length) / 1048576} MiB in memory.");
-    }
-
-    int Allocate(int size)
-    {
-        blocks.Add(new MemoryStream(size));
-        return blocks.Count - 1;
-    }
-
-    void Append(List<int> ids, ReadOnlySpan<byte> bytes)
-    {
-        const int chunk = 8 << 20;
-        if (ids.Count == 0 || blocks[ids[^1]].Length + bytes.Length > chunk)
-            ids.Add(Allocate(Math.Max(chunk, bytes.Length)));
-        blocks[ids[^1]].Write(bytes);
-    }
-
-    int AddTexture(GameFileLoader loader, string? path, int limit = 1024, bool volume = false, bool mipmaps = true)
-    {
-        if (string.IsNullOrEmpty(path)) return -1;
-        if (textureIds.TryGetValue(path, out var id)) return id;
-        using var resource = loader.LoadFileCompiled(path);
-        if (resource?.DataBlock is not Texture tex || (tex.Depth != 1 && !volume))
-            throw new InvalidDataException("Missing or unsupported texture: " + path);
-
-        var format = tex.Format.ToString() switch {
-            "DXT1" => "bc1-rgba-unorm", "DXT5" => "bc3-rgba-unorm",
-            "ATI1N" => "bc4-r-unorm", "ATI2N" => "bc5-rg-unorm",
-            "BC6H" => "bc6h-rgb-ufloat", "BC7" => "bc7-rgba-unorm",
-            "RGBA8888" => "rgba8unorm",
-            _ => throw new InvalidDataException($"Unsupported {tex.Format} in {path}"),
-        };
-        int mip = 0;
-        while (mip + 1 < tex.NumMipLevels && Math.Max(tex.Width, tex.Height) >> mip > limit) mip++;
-        var width = tex.Width >> mip;
-        var height = tex.Height >> mip;
-        var levels = new List<int>();
-        int total = 0;
-        for (int i = mip; i < tex.NumMipLevels; i++)
-        {
-            if (Math.Min(tex.Width, tex.Height) >> i < 4 && levels.Count > 0) break;
-            var size = tex.CalculateBufferSizeForMipLevel((uint)i);
-            total += size;
-            levels.Add(size);
-            if (!mipmaps || volume) break;
-        }
-        // Batch small images together to avoid hundreds of HTTP requests.
-        if (textureBlock < 0 || blocks[textureBlock].Capacity - blocks[textureBlock].Length < total)
-            textureBlock = Allocate(Math.Max(4 << 20, total));
-        var block = textureBlock;
-        var stream = blocks[block];
-        var offset = (int)stream.Length;
-        stream.SetLength(offset + total);
-        int start = offset;
-        for (int i = 0; i < levels.Count; i++)
-        {
-            tex.ReadTextureMipLevel(stream.GetBuffer().AsSpan(start, levels[i]), (uint)(mip + i));
-            start += levels[i];
-        }
-        id = textures.Count;
-        textureIds.Add(path, id);
-        var layers = tex.Flags.HasFlag(VTexFlags.CUBE_TEXTURE) ? 6 : tex.Depth;
-        textures.Add(new { width, height, format, levels, block, offset, layers });
-        return id;
     }
 
     int AddMaterial(GameFileLoader files, string path)
@@ -321,13 +251,6 @@ sealed class DustScene
     }
 
     static uint Unorm16(float x) => (uint)Math.Clamp(MathF.Round(x * 65535), 0, 65535);
-
-    static uint Pack(Vector3 v, float w, bool signed)
-    {
-        uint Byte(float x) => signed ? (uint)(int)MathF.Round(Math.Clamp(x, -1, 1) * 127) & 255
-            : (uint)MathF.Round(Math.Clamp(x, 0, 1) * 255);
-        return Byte(v.X) | (Byte(v.Y) << 8) | (Byte(v.Z) << 16) | (Byte(w) << 24);
-    }
 
     sealed class Attributes
     {

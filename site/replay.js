@@ -100,6 +100,8 @@ export class Frames {
         yaw: view.getInt16(offset + 18, true) / (dict.rowBytes >= 38 ? 100 : 1),
         pitch: dict.rowBytes >= 38 ? view.getInt16(offset + 36, true) / 100 : 0,
         crouched: Boolean(view.getUint8(offset + 5) & 16),
+        walking: Boolean(view.getUint8(offset + 5) & 32),
+        airborne: Boolean(view.getUint8(offset + 5) & 64),
         money: view.getUint16(offset + 20, true),
         weapon: dict.weapons[view.getUint16(offset + 22, true)],
         primary: hasModelFields

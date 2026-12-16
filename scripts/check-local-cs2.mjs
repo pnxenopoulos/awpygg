@@ -1,6 +1,7 @@
 // Optional integration check. Requires a running make serve-cs2.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { Animator } from '../site/map3d/animation.js';
 
 const port = Number(process.argv[2] ?? 4184);
 const get = (path, headers) => fetch('http://127.0.0.1:' + port + path, { headers });
@@ -88,3 +89,66 @@ assert.equal(indices.reduce((n, i) => n + sizes[i], 0), total * 4);
 assert.ok(lit > 0);
 console.log('Dust II checked', total / 3, 'triangles,', lit, 'lightmapped vertices,',
   materials.length, 'materials and', textures.length, 'textures.');
+
+assert.equal((await get('/__cs2/players/scene', { Origin: 'https://example.org' })).status, 403);
+assert.equal((await get('/__cs2/players/blocks/-1')).status, 404);
+const agents = await (await get('/__cs2/players/scene')).json();
+assert.equal(agents.version, 1);
+assert.deepEqual(agents.models.map((m) => m.side), [2, 3]);
+const blocks = [];
+for (const [i, size] of agents.sizes.entries()) {
+  const block = await get('/__cs2/players/blocks/' + i);
+  assert.equal(block.headers.get('cache-control'), 'no-store');
+  blocks.push(Buffer.from(await block.arrayBuffer()));
+  assert.equal(blocks[i].length, size);
+}
+const join = (ids) => Buffer.concat(ids.map((id) => blocks[id]));
+const data = join(agents.poses);
+const poses = new Float32Array(data.buffer, data.byteOffset, data.length / 4);
+assert.equal(poses.length, agents.poseFloats);
+assert.ok(poses.every(Number.isFinite));
+const animator = new Animator(agents, poses);
+const verts = join(agents.vertices), faces = join(agents.indices);
+assert.equal(verts.length, agents.vertexCount * 36);
+assert.equal(faces.length, agents.indexCount * 4);
+for (const clip of Object.values(agents.clips)) {
+  assert.ok(clip.frames >= 1 && clip.duration > 0 && clip.start >= 0);
+  assert.ok(clip.start + clip.frames * agents.trackCount * 8 <= poses.length);
+}
+for (const rig of agents.models) {
+  assert.equal(rig.parents.length * 16, rig.inverse.length);
+  for (const [i, parent] of rig.parents.entries()) {
+    assert.ok(parent >= -1 && parent < i);
+    assert.ok(rig.track[i] >= -1 && rig.track[i] < agents.trackCount);
+  }
+  for (const draw of rig.draws) {
+    const mat = agents.materials[draw.material];
+    for (const id of [mat.color, mat.normal, mat.ao, mat.metal]) assert.ok(agents.textures[id]);
+    for (let n = draw.first; n < draw.first + draw.count; n++) {
+      const i = faces.readUInt32LE(n * 4) * 36;
+      let sum = 0;
+      for (let k = 0; k < 4; k++) {
+        assert.ok(verts[i + 28 + k] < rig.parents.length);
+        sum += verts[i + 32 + k];
+      }
+      assert.ok(Math.abs(sum - 255) <= 2);
+    }
+  }
+  const p = { id: '9', hp: 100, side: rig.side, x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
+  const sample = (time, state) => {
+    const out = new Float32Array(animator.joints * 16);
+    animator.pose(out, 0, rig, { ...p, ...state }, p, 1 / 64, time);
+    assert.ok(out.every(Number.isFinite));
+    return out;
+  };
+  const head = rig.track.indexOf(7) * 16 + 14;
+  const idle = sample(3, {});
+  assert.ok(animator.world[head] > 57 && animator.world[head] < 72);
+  assert.notDeepEqual(idle, sample(4, {}));
+  sample(3, { crouched: true });
+  assert.ok(animator.world[head] > 39 && animator.world[head] < 54);
+  const run = sample(3, { x: 3 });
+  assert.notDeepEqual(run, sample(3.25, { x: 3 }));
+  assert.deepEqual(run, sample(3, { x: 3 }), 'Seeking must reproduce the same skinning transforms');
+}
+console.log('Verified both player rigs, joint weights, seeking and', Object.keys(agents.clips).length, 'animation clips.');

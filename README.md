@@ -58,7 +58,15 @@ Use the camera menu to jump to [A site](http://127.0.0.1:4184/tools/map-viewer/?
 
 The loopback server reads the installed packages with [ValveResourceFormat](https://github.com/ValveResourceFormat/ValveResourceFormat). It holds about 690 MiB of scene data in memory and sends it to the local browser on each load. Allow additional memory for the GPU and replay. The server serves only the built site and that scene. The static build and Git contain no extracted CS2 scene data. Stop the server with Ctrl+C. Run `make check-cs2` in a second terminal to verify the local scene and its buffers.
 
-The renderer reads the static world, material textures up to 1024 pixels per side, the HDR sky, full-resolution baked lightmaps, directional irradiance, sun shadows and light probes. It targets Dust II lighting format 8.2. Material blending, probe selection, reflections, exposure and tone mapping are approximations. Moving objects, effects and the simplified replay figures can differ from CS2. Picking and statistics still use Awpy geometry.
+The renderer reads the static world, material textures up to 1024 pixels per side, the HDR sky, full-resolution baked lightmaps, directional irradiance, sun shadows and light probes. It targets Dust II lighting format 8.2. Material blending, probe selection, reflections, exposure and tone mapping are approximations. Moving objects and effects can differ from CS2. Picking and statistics still use Awpy geometry.
+
+### Local player models and animations
+
+Open a demo on the [local CS2 server](http://127.0.0.1:4184/) and choose **3D**. With WebGPU and BC compression, **CS2 players** turns on automatically when the models finish loading. Click a name, then check **Third person** to follow that player from behind. The camera returns to first person when a wall leaves too little room. Uncheck **CS2 players** to compare with the lightweight figures.
+
+Player models work on all supported 3D replay maps, including in **Geometry** mode. The server reads the two third-person rigs, materials and world animation clips on demand (about 35 MiB). Dust II supplies baked lighting for the players when **Local CS2** is active. Other maps use the viewer's simulated sunlight.
+
+Awpy's frames omit individual agent skins and the game's exact animation state. The viewer uses Phoenix for T and SAS for CT. Movement, stance, equipment and view angles drive the estimated poses. The renderer samples clips at demo time and blends transitions using recent ticks from the same round. Held items, first-person arms, ragdolls and procedural cloth are omitted. These poses are for replay visualization and do not affect visibility statistics.
 
 ## GitHub Pages
 

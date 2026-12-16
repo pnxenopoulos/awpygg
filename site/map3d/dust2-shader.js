@@ -35,8 +35,10 @@ struct Probe {
 @group(0) @binding(7) var probeLight: texture_2d_array<f32>;
 @group(0) @binding(8) var probeShadow: texture_2d_array<f32>;
 @group(0) @binding(9) var<uniform> probes: array<Probe, 64>;
-@group(0) @binding(10) var sky: texture_cube<f32>;
-@group(0) @binding(11) var<uniform> skyExposure: f32;
+@group(0) @binding(10) var playerDepth: texture_depth_2d;
+@group(0) @binding(11) var playerCompare: sampler_comparison;
+@group(0) @binding(15) var sky: texture_cube<f32>;
+@group(0) @binding(16) var<uniform> skyExposure: f32;
 @group(1) @binding(0) var<uniform> mat: Material;
 @group(1) @binding(1) var albedo: texture_2d<f32>;
 @group(1) @binding(2) var normalRoughness: texture_2d<f32>;
@@ -123,9 +125,9 @@ fn paint(amount: f32, mask: vec4f) -> f32 {
 }
 
 // Source 2 stores the tangent-space upper hemisphere in two channels.
-fn bump(rg: vec2f) -> vec3f {
+fn bump(rg: vec2f, strength: f32) -> vec3f {
   let xy = vec2f(rg.x + rg.y - 256. / 255., rg.y - rg.x);
-  return normalize(vec3f(xy * mat.surface.y, max(.001, 1. - abs(xy.x) - abs(xy.y))));
+  return normalize(vec3f(xy * strength, max(.001, 1. - abs(xy.x) - abs(xy.y))));
 }
 
 @fragment fn shade(v: Vertex) -> @location(0) vec4f {
@@ -147,7 +149,7 @@ fn bump(rg: vec2f) -> vec3f {
   let N = normalize(v.normal);
   let T = normalize(v.tangent.xyz);
   let B = cross(N, T) * v.tangent.w;
-  let local = bump(nr.xy);
+  let local = bump(nr.xy, mat.surface.y);
   let n = normalize(T * local.x + B * local.y + N * local.z);
   let L = sun.direction.xyz;
   var ambient: vec3f;
@@ -164,6 +166,13 @@ fn bump(rg: vec2f) -> vec3f {
     let light = probeLighting(probes[v.probe], v.position, n);
     ambient = light.rgb;
     sunlight = light.w;
+  }
+  if (sun.mode.y > 0.) {
+    let q = (scene.light * vec4f(v.position, 1)).xyz;
+    let uv = q.xy * vec2f(.5, -.5) + .5;
+    let lit = textureSampleCompareLevel(playerDepth, playerCompare, uv, q.z - .00004);
+    sunlight *= lit;
+    ambient *= .85 + .15 * lit;
   }
   let diffuse = max(0., dot(n, L));
   let towardEye = normalize(scene.camera.xyz - v.position);
