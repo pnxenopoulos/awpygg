@@ -106,8 +106,8 @@ export function project(m, { x, y, z }) {
   return Math.max(Math.abs(u), Math.abs(v)) > 1 ? null : [(1 + u) / 2, (1 - v) / 2];
 }
 
-// One ray per pick or chase camera. Test both sides of each triangle, skipping the
-// same cutaway as the renderer. u and v are normalized canvas coordinates.
+// Test both sides of each triangle, applying the same cutaway as the renderer.
+// u and y are normalized canvas coordinates.
 export function pickSurface({ vertices: v, indices }, camera, u, y, aspect, cut) {
   const { right, up, forward } = basis(camera.yaw, camera.pitch);
   const origin = offset(camera.target, forward, -camera.distance);
@@ -133,19 +133,6 @@ export function pickSurface({ vertices: v, indices }, camera, u, y, aspect, cut)
       nearest = distance;
   }
   return nearest < Infinity ? offset(origin, ray, nearest) : null;
-}
-
-// Back up from the torso along the reverse view ray. If the player's
-// back is against a wall, stay in POV instead of clipping into their head.
-export function chaseView(mesh, p) {
-  const yaw = p.yaw * radians, pitch = 13 * radians;
-  const target = [p.x, p.y, p.z + (p.crouched ? 32 : 43)];
-  const reverse = { target, yaw: yaw + Math.PI, pitch: -pitch, distance: 0 };
-  const wall = pickSurface(mesh, reverse, .5, .5, 1, Infinity);
-  const room = wall ? Math.hypot(...wall.map((n, i) => n - target[i])) - 6 : Infinity;
-  if (room < 34) return null;
-  const eye = offset(target, basis(yaw, pitch).forward, -Math.min(86, room));
-  return { target: eye, yaw, pitch, distance: 0 };
 }
 
 export function sceneUniforms(bounds) {

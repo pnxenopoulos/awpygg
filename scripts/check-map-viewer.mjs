@@ -9,7 +9,7 @@ import { Figures } from '../site/map3d/players.js';
 import { particles } from '../site/map3d/particles.js';
 import { itemName, motion, motionHistory, viewAction } from '../site/map3d/animation.js';
 import {
-  chaseView, decodeMesh, mapBounds, overview, pickSurface, playerView, project, projection, radians,
+  decodeMesh, mapBounds, overview, pickSurface, playerView, project, projection, radians,
 } from '../site/map3d/scene.js';
 
 const asset = (name) => readFile(new URL('../dist/assets/' + name, import.meta.url));
@@ -178,10 +178,6 @@ assert.equal(stance({ x: 1, crouched: true }), 'rifle/crouch_n');
 assert.equal(stance({ weapon: 'knife', airborne: true }), 'knife/inair_stand');
 assert.equal(stance({ weapon: 'p', secondary: 'p', crouched: true }), 'pistol/idle_crouch');
 assert.equal(stance({ flags: 8, crouched: true }), 'rifle/defuse_crouch');
-const chase = chaseView({ indices: [] }, standing);
-assert.ok(chase.target[0] < -80 && chase.target[2] > 55);
-const wall = { vertices: [-20, -40, 0, -20, 40, 0, -20, 0, 100], indices: [0, 1, 2] };
-assert.equal(chaseView(wall, standing), null);
 const ticks = [200, 201, 202, 203, 204, 205];
 const history = motionHistory({ frames: { ticks, read: (i) => i }, index: 5, lo: 2, rate: 64 });
 assert.equal(history.elapsed, 1 / 64);
@@ -190,6 +186,8 @@ const pov = playerView(player);
 assert.equal(pov.pitch, -13.75 * radians);
 assert.equal(pov.yaw, -89.75 * radians);
 assert.deepEqual(pov.target, [0, 0, 46]);
+assert.deepEqual(playerView(standing).target, [0, 0, 64]);
+assert.equal(playerView(standing).distance, 0);
 // Check the visible half-angle at the lens edge on wide and narrow maps.
 assert.equal(pov.fov, 90);
 for (const fov of [40, 15, 10]) {

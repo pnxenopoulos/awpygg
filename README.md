@@ -38,7 +38,7 @@ Use the full version in `package.json` and [CHANGELOG.md](CHANGELOG.md). For eac
 
 In **Tactical map**, click the fan icon to toggle team-colored field of view cones. **Radar** and the 3D minimap share this setting. The cones are hidden by default. They follow each live player's facing direction and narrow when the recorded camera zooms in. The radar label shows the scoped angle in degrees. The cones illustrate viewing direction and angle, so they can extend through walls and smoke.
 
-In **3D**, follow a player in first person to see the same zoom changes, a circular scope overlay and the recorded angle. Third person and free flight keep their usual framing. Both views use the demo's camera FOV on a 4:3 reference frame and default to 90° when scope data is unavailable. Zoom changes take effect at the recorded tick, including when seeking.
+In **3D**, follow a player in first person to see the same zoom changes, a circular scope overlay and the recorded angle. Free flight keeps its usual framing. Both views use the demo's camera FOV on a 4:3 reference frame and default to 90° when scope data is unavailable. Zoom changes take effect at the recorded tick, including when seeking.
 
 ## Exploring in 3D
 
@@ -48,7 +48,7 @@ In **Radar**, click a row in **Players** or a player marker to open that player'
 
 In **3D**, click a player in the list or on the upper-right minimap to follow them. In **Free flight**, you can also click a player's name in the scene. Names appear in team colors for living players, even through walls. Use the arrow icon beside **Radar** to enter free flight and click it again to return to the last player you followed. A white ring marks the current POV. The minimap follows that player's floor and dims players on other levels. POV uses the recorded yaw and pitch and estimates eye height from crouch state. A player who dies stays selected so you can seek back.
 
-First person shows a small lime crosshair until the scope takes over. In both first and third person, the lower left shows the live player's HP, armor, helmet and inventory. The active item is highlighted in gold. The HUD and player list show **magazine / reserve** for the active item when recorded. The reserve uses the demo's own units, which can be spare magazines. Older replay files show only the equipment they recorded.
+First person shows a small lime crosshair until the scope takes over. The lower left shows the live player's HP, armor, helmet and inventory. The active item is highlighted in gold. The HUD and player list show **magazine / reserve** for the active item when recorded. The reserve uses the demo's own units, which can be spare magazines. Older replay files show only the equipment they recorded.
 
 The viewer uses WebGPU with a WebGL 2 fallback. It renders the same simplified Awpy visibility mesh used for plant support, with custom lighting, shadows and animated figures. WebGPU draws approximate smoke, flames, bursts and a pulsing light at the planted bomb. These effects use recorded lifetimes, positions and fire cells. In first person, **Flash fade** uses the selected player's recorded blind durations. It starts off if your system requests reduced motion. WebGL 2 supports the fade and lightweight figures only.
 
@@ -74,7 +74,7 @@ The renderer reads the static world, material textures up to 1024 pixels per sid
 
 ### Local players, equipment and animations
 
-Open a demo on the [local CS2 server](http://127.0.0.1:4184/) and choose **3D**. With WebGPU and BC compression, **CS2 players** turns on automatically when the models finish loading. Click a name to see the player's arms and active item. Check **Third person** to follow that player from behind. The camera returns to first person when a wall leaves too little room. Uncheck **CS2 players** to compare with the lightweight figures.
+Open a demo on the [local CS2 server](http://127.0.0.1:4184/) and choose **3D**. With WebGPU and BC compression, the viewer loads the installed CS2 player models automatically. It uses lightweight figures while the models load or if they're unavailable. Click a name to follow that player in first person and see their arms and active item.
 
 Player models work on all supported 3D replay maps. The first 3D replay request loads about 181 MiB of additional data from the local installation, including both team rigs, first-person gloves and sleeves, equipment models, textures and animation clips. Dust II supplies baked lighting for the players when the local scene is available. Other maps use the viewer's simulated sunlight.
 

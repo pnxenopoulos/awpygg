@@ -468,18 +468,14 @@
   font: 500 .72rem var(--mono);
   white-space: nowrap;
 }
-.scene-players:not([hidden]),
-.scene-fade:not([hidden]),
-.scene-chase:not([hidden]) {
+.scene-fade:not([hidden]) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   white-space: nowrap;
   cursor: pointer;
 }
-.scene-players input,
-.scene-fade input,
-.scene-chase input {
+.scene-fade input {
   accent-color: var(--gold);
 }
 #map-panel .scene-footer small {

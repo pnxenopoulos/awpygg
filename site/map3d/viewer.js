@@ -1,5 +1,5 @@
 import {
-  basis, chaseView, decodeMesh, mapBounds, offset, pickSurface, playerView, project, projection, radians, sceneUniforms,
+  basis, decodeMesh, mapBounds, offset, pickSurface, playerView, project, projection, radians, sceneUniforms,
 } from './scene.js';
 import { normalFov } from '../fov.js';
 import { placeLabel } from '../map-labels.js';
@@ -58,8 +58,6 @@ const template = `
   <div class="scene-footer">
     <span></span>
     <label class="scene-fade" hidden><input type="checkbox" /> Flash fade</label>
-    <label class="scene-chase" hidden><input type="checkbox" /> Third person</label>
-    <label class="scene-players" hidden><input type="checkbox" /><span></span></label>
     <small></small>
   </div>
 `;
@@ -98,17 +96,6 @@ export class MapViewer {
     this.fade = get('.scene-fade input');
     this.fade.checked = !matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.fade.onchange = () => this.redraw();
-    this.chase = get('.scene-chase input');
-    this.chase.onchange = () => {
-      this.updateHelp();
-      this.redraw();
-    };
-    this.playerLabel = get('.scene-players');
-    this.playerToggle = get('.scene-players input');
-    this.playerToggle.onchange = () => {
-      this.updateHelp();
-      this.redraw();
-    };
     this.info = get('small');
     this.cut.oninput = () => {
       this.height.textContent = this.cut.value === this.cut.max ? 'Full' : this.cut.value;
@@ -248,10 +235,7 @@ export class MapViewer {
   cancelPlayers() {
     this.playerRequest?.abort();
     this.renderer?.unloadPlayers?.();
-    this.playerLabel.hidden = true;
-    this.playerToggle.checked = false;
-    this.chase.checked = false;
-    this.chase.parentElement.hidden = this.fade.parentElement.hidden = true;
+    this.fade.parentElement.hidden = true;
     this.flash.style.opacity = '0';
     this.scope.hidden = true;
     this.crosshair.hidden = true;
@@ -261,27 +245,14 @@ export class MapViewer {
   async loadPlayers() {
     this.playerRequest = new AbortController();
     const { signal } = this.playerRequest;
-    const text = this.playerLabel.querySelector('span');
-    this.playerToggle.disabled = true;
-    this.playerLabel.hidden = false;
-    text.textContent = 'Loading CS2 players…';
     try {
       await this.renderer.loadPlayers(signal);
       if (signal.aborted) return;
-      this.playerToggle.disabled = false;
-      this.playerToggle.checked = true;
-      text.textContent = 'CS2 players';
-      this.playerLabel.title = 'Phoenix and SAS with estimated poses from local CS2 animations';
       this.updateHelp();
       this.redraw();
     } catch (error) {
       if (signal.aborted) return;
-      this.cancelPlayers();
-      this.playerLabel.hidden = false;
-      text.textContent = 'CS2 players unavailable';
-      this.playerLabel.title = 'Showing simplified players';
       console.warn('Using simplified players.', error);
-      this.redraw();
     }
   }
 
@@ -363,12 +334,10 @@ export class MapViewer {
 
   updateHelp() {
     const player = this.players.find((p) => p.id === this.followed);
-    const figures = this.playerToggle.checked ? 'Estimated poses' : 'Simplified players';
-    this.chase.parentElement.hidden = !player || !this.playerToggle.checked;
-    const chase = this.playerToggle.checked && this.chase.checked;
-    this.fade.parentElement.hidden = !player || chase;
+    const figures = this.renderer?.playersReady ? 'Estimated poses' : 'Simplified players';
+    this.fade.parentElement.hidden = !player;
     this.help.textContent = player
-      ? player.name + ' · ' + (chase ? 'Third person · POV near walls' : 'POV · ' + figures)
+      ? player.name + ' · POV · ' + figures
       : 'Drag to look · WASD to fly · Q/E down/up · Shift for speed';
   }
 
@@ -464,13 +433,12 @@ export class MapViewer {
         return;
       }
       if (!this.message.hidden) this.status('');
-      const chase = pov && this.playerToggle.checked && this.chase.checked && chaseView(this.mesh, player);
       const { players, previous, time, timeline } = this;
       const effects = timeline?.effects;
-      const camera = chase || (pov ? playerView(player, effects) : this.controls.camera);
+      const camera = pov ? playerView(player, effects) : this.controls.camera;
       const scoped = camera.fov < normalFov;
       this.scope.hidden = !scoped;
-      this.crosshair.hidden = !pov || !!chase || scoped;
+      this.crosshair.hidden = !pov || scoped;
       if (scoped) {
         this.scope.style.setProperty('--radius', Math.min(w, h * 4 / 3) / 2 + 'px');
         const label = 'Scoped · ' + camera.fov + '°';
@@ -483,11 +451,10 @@ export class MapViewer {
       this.scene[35] = pov || this.cut.value === this.cut.max ? 1e9 : Number(this.cut.value);
       const cut = this.scene[35];
       if (this.replay && !pov) this.drawLabels(view, w, h, cut);
-      const id = chase ? null : player?.id;
-      if (id && this.fade.checked && !this.fade.parentElement.hidden)
-        this.flash.style.opacity = String(.84 * (effects?.flashes.get(id) ?? 0));
-      const replay = this.playerToggle.checked ? { players, previous, time, timeline, pov: id, scoped, cut } : null;
-      const figures = replay ? [] : this.figures.build(players, previous, time, player?.id, cut);
+      if (pov && this.fade.checked)
+        this.flash.style.opacity = String(.84 * (effects?.flashes.get(followed) ?? 0));
+      const replay = this.renderer.playersReady ? { players, previous, time, timeline, pov: followed, scoped, cut } : null;
+      const figures = replay ? [] : this.figures.build(players, previous, time, followed, cut);
       this.renderer.draw(this.scene, figures, replay, effects, time);
     });
   }

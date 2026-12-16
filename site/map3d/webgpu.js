@@ -108,6 +108,7 @@ export async function webgpu(canvas, adapter, lost) {
   return {
     name: 'WebGPU',
     supportsCS2: bc,
+    get playersReady() { return !!agents; },
     get busy() { return inFlight >= 2; },
     async loadPlayers(signal) {
       const { prepareAgents } = await import('./agents.js');
