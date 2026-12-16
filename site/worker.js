@@ -97,10 +97,12 @@ self.onmessage = async ({ data: file }) => {
     report('Reading rounds and player statistics…', 0.5);
     const metadata = JSON.parse(demo.index_with_map(...assets));
     metadata.plantSupportAvailable = assets.every((file) => file.length > 0);
+    // Reuse the decompressed mesh in the optional 3D view, without copying it.
+    const mesh = assets[1].buffer;
     assets = null;
     const frames = demo.frames();
     report('Opening the replay…', 5);
-    self.postMessage({ metadata, frames: frames.buffer }, [frames.buffer]);
+    self.postMessage({ metadata, frames: frames.buffer, mesh }, [frames.buffer, mesh]);
   } catch (error) {
     self.postMessage({ error: String(error?.message ?? error) });
   } finally {

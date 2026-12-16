@@ -8,6 +8,7 @@ build:
 	$(JS) scripts/check-tools.mjs
 	$(JS) scripts/build-site.mjs
 	python3 scripts/build-spatial.py
+	$(JS) scripts/check-map-viewer.mjs
 
 serve: build
 	python3 -m http.server $(PORT) --bind 127.0.0.1 --directory dist

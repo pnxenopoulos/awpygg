@@ -305,7 +305,7 @@ impl Chunk {
     fn finish(mut self, out: &mut Vec<u8>) -> Result<(), String> {
         self.close_tick();
         let dict = serde_json::to_vec(
-            &serde_json::json!({"rowBytes":36,"players":self.players,"weapons":self.weapons}),
+            &serde_json::json!({"rowBytes":38,"players":self.players,"weapons":self.weapons}),
         )
         .map_err(|e| e.to_string())?;
         let size = self.blocks.iter().map(Vec::len).sum::<usize>() + self.bytes.len();
@@ -402,14 +402,18 @@ impl Extend<PlayerState> for Chunk {
                 u8::from(s.has_bomb)
                     | (u8::from(s.has_defuser) << 1)
                     | (u8::from(s.has_helmet) << 2)
-                    | (u8::from(s.is_defusing) << 3),
+                    | (u8::from(s.is_defusing) << 3)
+                    | (u8::from(s.is_crouched) << 4),
             );
             // Retain the snapshot precision for the model's 3D bomb distances.
             for axis in [s.x, s.y, s.z] {
                 self.bytes
                     .extend(axis.unwrap_or(i32::MIN as f32).to_le_bytes());
             }
-            self.bytes.extend((s.yaw.round() as i16).to_le_bytes());
+            // Keep sub-degree view angles without adding floats to every tick.
+            let yaw = (s.yaw + 180.0).rem_euclid(360.0) - 180.0;
+            self.bytes
+                .extend(((yaw * 100.0).round() as i16).to_le_bytes());
             self.bytes
                 .extend((s.money.clamp(0, 65535) as u16).to_le_bytes());
             self.bytes.extend(active.to_le_bytes());
@@ -438,6 +442,8 @@ impl Extend<PlayerState> for Chunk {
                 .extend((s.equipment_value.clamp(0, 65535) as u16).to_le_bytes());
             self.bytes
                 .extend(weapon_id(s.secondary_weapon.unwrap_or("")).to_le_bytes());
+            self.bytes
+                .extend(((s.pitch * 100.0).round() as i16).to_le_bytes());
             self.count += 1;
         }
     }
@@ -463,6 +469,9 @@ mod tests {
                     side: Some("terrorist"),
                     name: Some(name.into()),
                     steamid: id,
+                    yaw: 270.25,
+                    pitch: -13.75,
+                    is_crouched: true,
                     ..PlayerState::default()
                 }]);
             }
@@ -479,12 +488,16 @@ mod tests {
         assert_eq!(dict["players"][2]["id"], "bot/bot B");
         let frames = &out[8 + dict_len..];
         assert_eq!(data_len, frames.len());
-        let width = 6 + 3 * 36;
+        assert_eq!(dict["rowBytes"], 38);
+        let width = 6 + 3 * 38;
         assert_eq!(frames.len(), ticks as usize * width);
         for (i, row) in frames.chunks_exact(width).enumerate() {
             assert_eq!(&row[..4], &(i as i32).to_le_bytes());
             assert_eq!(&row[4..6], &3_u16.to_le_bytes());
-            for (slot, player) in row[6..].chunks_exact(36).enumerate() {
+            for (slot, player) in row[6..].chunks_exact(38).enumerate() {
+                assert_eq!(player[5] & 16, 16);
+                assert_eq!(&player[18..20], &(-8975_i16).to_le_bytes());
+                assert_eq!(&player[36..38], &(-1375_i16).to_le_bytes());
                 assert_eq!(&player[..2], &(slot as u16).to_le_bytes());
             }
         }

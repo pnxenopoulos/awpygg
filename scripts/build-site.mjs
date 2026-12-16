@@ -75,7 +75,7 @@ for (const file of files) {
   const source = await readFile(path, 'utf8');
   const references = file.endsWith('.html')
     ? /\b(?:href|src)=['"][\w./-]+\.(?:css|js)(?=['"])/g
-    : /\b(?:from\s+|import\s+|new URL\(\s*)['"][\w./-]+\.(?:js|wasm)(?=['"])/g;
+    : /\b(?:from\s+|import\s+|import\(\s*|new URL\(\s*)['"][\w./-]+\.(?:js|wasm)(?=['"])/g;
   const versioned = source.replace(references, '$&?v=' + revision);
   if (versioned !== source) await writeFile(path, versioned);
 }

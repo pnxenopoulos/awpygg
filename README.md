@@ -30,8 +30,19 @@ Use the full version in `package.json` and [CHANGELOG.md](CHANGELOG.md). For eac
 
 ## Standalone tools
 
+- **[3D map viewer](http://localhost:4174/tools/map-viewer/)** opens on Dust II. Pick a map to load its geometry. The URL keeps the selected map, for example `/tools/map-viewer/?map=de_nuke`.
 - **Map drawing** lets you mark player positions, routes and grenade paths on eight CS2 maps. Download a PNG or share a link so teammates can edit a copy.
 - **Win probability calculator** estimates each side’s chance of winning a round. Change the map, clock, bomb state and player loadouts to see how the odds shift. Copy a scenario link to share the full setup.
+
+## Exploring in 3D
+
+Drag to orbit, Shift-drag to pan and scroll to zoom. On touchscreens, pan with two fingers or pinch to zoom. Lower **Height** to cut away ceilings. Double-click a floor to enter free flight at eye height. Drag to look around, move with WASD, use Q/E to descend or climb and hold Shift to move faster. Reset returns to the full overview.
+
+In a replay, choose **3D** beside **Radar** when the map has geometry. Choose a name on the map or a POV in the camera menu to follow a player through playback and seeking. Orbit labels show live positions even behind walls. POV uses the recorded yaw and pitch and estimates eye height from crouch state. A player who dies stays selected so you can seek back.
+
+The viewer uses WebGPU with a WebGL 2 fallback. It renders the same simplified Awpy visibility mesh used for plant support, with custom lighting, shadows and animated figures. The mesh omits visual details and the view does not simulate smoke, flashes, moving doors or the game's exact poses and field of view. Use it to explore positions and routes. It cannot establish exactly what was visible in CS2. Switching cameras has no effect on statistics.
+
+`make build` runs `scripts/check-map-viewer.mjs` against the packaged meshes. For a browser check, open Dust II, lower the height, enter free flight, switch to another map, then open a local demo and check POV while scrubbing the timeline.
 
 ## GitHub Pages
 

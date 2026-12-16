@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0f1218" />
+    <title>3D CS2 Map Viewer · awpy.gg</title>
+    <meta name="description" content="Explore the geometry of Counter-Strike 2 maps in 3D. Orbit Dust II, fly through a route, or cut away ceilings to inspect a floor." />
+    <link rel="canonical" href="https://awpy.gg/tools/map-viewer/" />
+    <link rel="icon" href="../../assets/awpy.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../../style.css" />
+    <link rel="stylesheet" href="../../map3d/viewer.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="nav-inner">
+        <a class="brand" href="../../" aria-label="awpy.gg home">
+          <img src="../../assets/awpy.svg" alt="" /><span>awpy<span class="gg">.gg</span></span>
+        </a>
+        <a class="guide-link guide-home" href="../../#tools">All tools</a>
+      </div>
+    </header>
+    <main class="map-explorer">
+      <header>
+        <h1>3D map viewer</h1>
+        <select id="map" aria-label="Map" disabled></select>
+      </header>
+      <section class="scene" aria-label="Interactive 3D map"></section>
+      <p>Awpy’s visibility mesh shows simplified surfaces with simulated sunlight. Lower the height to see inside buildings.
+        <a class="guide-link" href="../../">Open a demo</a> to follow players in 3D.</p>
+    </main>
+    <noscript>Enable JavaScript to explore maps.</noscript>
+  </body>
+</html>

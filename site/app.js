@@ -76,6 +76,8 @@ let currentPlayers = [],
   playerRows = new Map(),
   teamRows = new Map();
 const radar = new Radar($('canvas'), (id) => selectPlayer(id));
+const scene = $('replay-3d');
+let mapViewer, mapMesh, loadedMesh;
 const round = () => rounds[roundIndex];
 const currentTick = () => frames.ticks[frameIndex];
 const rate = () => metadata.rate || 64;
@@ -149,7 +151,7 @@ function loadProbabilityModel(kind) {
   return modelRequests.get(kind);
 }
 
-async function showMatch(meta, buffer, fileName, token) {
+async function showMatch(meta, buffer, mesh, fileName, token) {
   const [maps, model, endings] = await Promise.all([
     mapCatalog,
     loadProbabilityModel('win'),
@@ -176,6 +178,11 @@ async function showMatch(meta, buffer, fileName, token) {
     .replace(/\.vpk$/i, '');
   const knownMap = Object.hasOwn(maps, mapKey);
   transform = knownMap ? maps[mapKey] : frames.worldTransform();
+  mapMesh = mesh;
+  loadedMesh = null;
+  mapViewer?.clear('');
+  document.querySelector('.map-mode').hidden = !mesh?.byteLength;
+  setMapView(false);
   $('floor').hidden = !transform?.verticalsections?.lower;
   $('floor').value = 'upper';
   radar.sites = observedSites(meta.events);
@@ -662,6 +669,7 @@ function selectPlayer(id) {
   showPlayerSummary(player);
   renderRoster(currentPlayers);
   radar.update(currentPlayers, selected);
+  updateScene();
   if (selected) {
     $('back-players').focus({ preventScroll: true });
     if (matchMedia('(max-width: 840px)').matches)
@@ -755,6 +763,7 @@ function renderFrame(index, force = false) {
     r = round();
   currentPlayers = frames.read(index);
   radar.update(currentPlayers, selected, roundEffects.at(tick));
+  updateScene();
   if (!selected) renderRoster(currentPlayers);
   $('tick').textContent = tick.toLocaleString('en-US');
   $('elapsed').textContent = timecode((tick - playback.start) / rate());
@@ -869,6 +878,34 @@ document.addEventListener('keydown', (e) => {
     step(e.key === 'ArrowRight' ? 1 : -1);
   }
 });
+function updateScene() {
+  if (scene.hidden || !mapViewer || loadedMesh !== mapMesh || frameIndex < 0) return;
+  const previous = frameIndex > round().lo ? frames.read(frameIndex - 1) : [];
+  mapViewer.setFrame(currentPlayers, previous, currentTick() / rate(), selected);
+}
+function setMapView(use3d) {
+  scene.hidden = !use3d;
+  $('stage').hidden = use3d;
+  document.querySelector('.map-legend').hidden = use3d;
+  $('view-radar').setAttribute('aria-pressed', String(!use3d));
+  $('view-3d').setAttribute('aria-pressed', String(use3d));
+}
+$('view-radar').onclick = () => setMapView(false);
+$('view-3d').onclick = async () => {
+  setMapView(true);
+  try {
+    const { MapViewer } = await import('./map3d/viewer.js');
+    if (scene.hidden) return;
+    mapViewer ??= new MapViewer(scene);
+    if (loadedMesh !== mapMesh) {
+      loadedMesh = mapMesh;
+      await mapViewer.load(mapMesh, transform);
+    }
+    updateScene();
+  } catch (error) {
+    scene.textContent = 'Could not open the 3D view. ' + error.message;
+  }
+};
 function zoom(value, pointer) {
   radar.setZoom(value, pointer);
   $('zoom-value').textContent = radar.zoom.toFixed(1) + '×';
@@ -975,7 +1012,7 @@ function openFile(file) {
       return;
     }
     try {
-      await showMatch(data.metadata, data.frames, file.name, token);
+      await showMatch(data.metadata, data.frames, data.mesh, file.name, token);
       if (token === loadId) dialog.close();
     } catch (error) {
       if (token === loadId) loadingError(error.message);

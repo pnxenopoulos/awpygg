@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { gunzipSync } from 'node:zlib';
+import { Frames } from '../site/replay.js';
+import { Figures } from '../site/map3d/players.js';
+import {
+  decodeMesh, mapBounds, overview, pickSurface, playerView, project, projection, radians,
+} from '../site/map3d/scene.js';
+
+const asset = (name) => readFile(new URL('../dist/assets/' + name, import.meta.url));
+const catalog = JSON.parse(await asset('spatial/maps.json'));
+const maps = JSON.parse(await asset('game/maps.json'));
+const names = Object.keys(catalog).filter((map) => catalog[map].includes('.mesh'));
+assert.ok(names.includes('de_dust2'));
+for (const map of names) {
+  const raw = gunzipSync(await asset('spatial/' + map + '.mesh.gz'));
+  const mesh = decodeMesh(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+  const bounds = mapBounds(mesh.vertices, maps[map]);
+  assert.ok(bounds.low < bounds.high);
+  for (const aspect of [.6, 1.85]) {
+    const camera = overview(bounds, aspect);
+    const matrix = projection(camera, aspect, bounds.span);
+    const [x, y, z] = camera.target;
+    const center = project(matrix, { x, y, z });
+    assert.ok(center.every((n) => Math.abs(n - .5) < 1e-5), map);
+  }
+}
+
+// Two overlapping triangles. Lowering the ceiling makes the second floor pickable.
+const geometry = new ArrayBuffer(16 + 6 * 12 + 2 * 12);
+const header = new DataView(geometry);
+header.setUint32(0, 0x41574d48);
+header.setUint32(4, 1, true);
+header.setUint32(8, 6, true);
+header.setUint32(12, 2, true);
+const coords = new Float32Array(geometry, 16, 18);
+coords.set([-20, -20, 15, 20, -20, 15, 0, 20, 15, -20, -20, 2, 20, -20, 2, 0, 20, 2]);
+const indices = new Uint32Array(geometry, 16 + 6 * 12);
+indices.set([0, 1, 2, 3, 5, 4]);
+const mesh = decodeMesh(geometry);
+const camera = { target: [0, 0, 0], yaw: 0, pitch: Math.PI / 2, distance: 100 };
+const pick = (cut) => pickSurface(mesh, camera, .5, .5, 1, cut);
+assert.equal(pick(20)[2], 15);
+assert.equal(pick(10)[2], 2);
+assert.equal(pick(0), null);
+assert.throws(() => decodeMesh(geometry.slice(0, 5)));
+assert.throws(() => decodeMesh(geometry.slice(0, -4)));
+indices[5] = 6;
+assert.throws(() => decodeMesh(geometry));
+indices[5] = 4;
+coords[2] = NaN;
+assert.throws(() => decodeMesh(geometry));
+coords[2] = 15;
+header.setUint32(4, 2, true);
+assert.throws(() => decodeMesh(geometry));
+
+// The new frame layout stores centidegrees. Existing 36-byte rows store degrees.
+function sample(rowBytes) {
+  const dict = new TextEncoder().encode(JSON.stringify({
+    rowBytes, players: [{ name: 'test', id: '42' }], weapons: [''],
+  }));
+  const buffer = new ArrayBuffer(8 + dict.length + 6 + rowBytes);
+  const view = new DataView(buffer);
+  view.setUint32(0, dict.length, true);
+  view.setUint32(4, rowBytes + 6, true);
+  new Uint8Array(buffer, 8).set(dict);
+  const start = 8 + dict.length + 6;
+  view.setUint16(start - 2, 1, true);
+  view.setUint8(start + 2, 3);
+  view.setUint8(start + 3, 100);
+  view.setUint8(start + 5, rowBytes === 38 ? 16 : 0);
+  view.setInt16(start + 18, rowBytes === 38 ? -8975 : -90, true);
+  if (rowBytes === 38) view.setInt16(start + 36, -1375, true);
+  return new Frames(buffer).read(0)[0];
+}
+const old = playerView(sample(36));
+assert.equal(old.pitch, 0);
+assert.equal(old.yaw, -Math.PI / 2);
+assert.deepEqual(old.target, [0, 0, 64]);
+const player = sample(38);
+const pov = playerView(player);
+assert.equal(pov.pitch, -13.75 * radians);
+assert.equal(pov.yaw, -89.75 * radians);
+assert.deepEqual(pov.target, [0, 0, 46]);
+const view = projection(old, 1, 4500);
+assert.equal(project(view, { x: 0, y: 120, z: 64 }), null);
+assert.ok(project(view, { x: -20, y: -120, z: 80 })[0] > .5);
+const figures = new Figures();
+const build = (person, pov) => figures.build([person], [], 0, pov, 10);
+assert.ok(build(player).length > 0);
+assert.equal(build(player, player.id).length, 0);
+assert.equal(build({ ...player, hp: 0 }).length, 0);
+assert.equal(build({ ...player, x: -2147483648 }).length, 0);
+assert.equal(build({ ...player, z: 11 }).length, 0);
+
+console.log('Verified ' + names.length + ' 3D maps, cutaways, replay angles and player figures.');

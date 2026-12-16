@@ -17,7 +17,7 @@ export class Frames {
         decoder.decode(new Uint8Array(buffer, offset, dictSize)),
       );
       dict.rowBytes ??= LEGACY_ROW_BYTES;
-      if (![LEGACY_ROW_BYTES, 30, 34, 36].includes(dict.rowBytes))
+      if (![LEGACY_ROW_BYTES, 30, 34, 36, 38].includes(dict.rowBytes))
         throw Error('Unsupported player frame format.');
       offset += dictSize;
       const end = offset + bytes;
@@ -97,7 +97,9 @@ export class Frames {
         x: coordinate(offset + 6),
         y: coordinate(offset + 10),
         z: coordinate(offset + 14),
-        yaw: view.getInt16(offset + 18, true),
+        yaw: view.getInt16(offset + 18, true) / (dict.rowBytes >= 38 ? 100 : 1),
+        pitch: dict.rowBytes >= 38 ? view.getInt16(offset + 36, true) / 100 : 0,
+        crouched: Boolean(view.getUint8(offset + 5) & 16),
         money: view.getUint16(offset + 20, true),
         weapon: dict.weapons[view.getUint16(offset + 22, true)],
         primary: hasModelFields
