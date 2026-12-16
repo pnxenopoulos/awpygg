@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { Frames } from '../site/replay.js';
+import { drawCone } from '../site/radar.js';
+import { fieldOfView } from '../site/fov.js';
 import { Figures } from '../site/map3d/players.js';
 import { particles } from '../site/map3d/particles.js';
 import { itemName, motion, motionHistory, viewAction } from '../site/map3d/animation.js';
@@ -154,6 +156,30 @@ const pov = playerView(player);
 assert.equal(pov.pitch, -13.75 * radians);
 assert.equal(pov.yaw, -89.75 * radians);
 assert.deepEqual(pov.target, [0, 0, 46]);
+// Check the visible half-angle at the lens edge on wide and narrow maps.
+assert.equal(pov.fov, 90);
+for (const fov of [40, 15, 10]) {
+  const effects = { scopes: new Map([[standing.id, fov]]) };
+  const scoped = playerView(standing, effects);
+  assert.equal(fieldOfView({ id: 'other' }, effects), 90);
+  assert.equal(scoped.fov, fov);
+  for (const aspect of [1, 4 / 3, 16 / 9]) {
+    const matrix = projection(scoped, aspect, 4500);
+    const edge = Math.tan(fov * Math.PI / 360);
+    assert.ok(Math.abs(matrix[4] * edge + Math.min(1, 4 / 3 / aspect)) < .00001);
+  }
+  let arc;
+  const ctx = {
+    beginPath() {}, closePath() {}, moveTo() {}, fill() {}, stroke() {},
+    createRadialGradient: () => ({ addColorStop() {} }),
+    arc: (...args) => { arc = args; },
+  };
+  drawCone(ctx, { ...standing, yaw: 90 }, fov, 80, false);
+  assert.deepEqual(arc.slice(0, 3), [0, 0, 80]);
+  assert.ok(Math.abs((arc[3] + arc[4]) / 2 + Math.PI / 2) < .00001);
+  assert.ok(Math.abs((arc[4] - arc[3]) / radians - scoped.fov) < .00001);
+}
+assert.equal(fieldOfView(player, { scopes: new Map([[player.id, 0]]) }), 90);
 const view = projection(old, 1, 4500);
 assert.equal(project(view, { x: 0, y: 120, z: 64 }), null);
 assert.ok(project(view, { x: -20, y: -120, z: 80 })[0] > .5);

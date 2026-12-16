@@ -1,6 +1,7 @@
 import {
   basis, chaseView, decodeMesh, mapBounds, offset, pickSurface, playerView, project, projection, radians, sceneUniforms,
 } from './scene.js';
+import { normalFov } from '../fov.js';
 import { CameraControls } from './controls.js';
 import { placeLabel } from '../map-labels.js';
 import { Figures, livePlayer } from './players.js';
@@ -16,6 +17,7 @@ const dustViews = {
 
 const template = `
   <div class="scene-viewport">
+    <div class="scene-scope" hidden><span></span></div>
     <div class="scene-flash" aria-hidden="true"></div>
     <div class="scene-markers"></div>
     <div class="scene-tools">
@@ -87,6 +89,8 @@ export class MapViewer {
     this.north = get('.scene-north svg');
     this.message = get('.scene-message');
     this.help = get('.scene-footer span');
+    this.scope = get('.scene-scope');
+    this.scopeLabel = get('.scene-scope span');
     this.flash = get('.scene-flash');
     this.fade = get('.scene-fade input');
     this.fade.checked = !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -250,6 +254,7 @@ export class MapViewer {
     this.chase.checked = false;
     this.chase.parentElement.hidden = this.fade.parentElement.hidden = true;
     this.flash.style.opacity = '0';
+    this.scope.hidden = true;
   }
 
   async loadPlayers() {
@@ -458,12 +463,22 @@ export class MapViewer {
       const player = pov && this.players.find((p) => 'pov:' + p.id === this.camera.value);
       this.flash.style.opacity = '0';
       if (pov && (!player || !livePlayer(player))) {
+        this.scope.hidden = true;
         this.status('No live position for this player at this tick.');
         return;
       }
       if (!this.message.hidden) this.status('');
       const chase = pov && this.playerToggle.checked && this.chase.checked && chaseView(this.mesh, player);
-      const camera = chase || (pov ? playerView(player) : this.controls.camera);
+      const { players, previous, time, timeline } = this;
+      const effects = timeline?.effects;
+      const camera = chase || (pov ? playerView(player, effects) : this.controls.camera);
+      const scoped = camera.fov < normalFov;
+      this.scope.hidden = !scoped;
+      if (scoped) {
+        this.scope.style.setProperty('--radius', Math.min(w, h * 4 / 3) / 2 + 'px');
+        const label = 'Scoped · ' + camera.fov + '°';
+        if (this.scopeLabel.textContent !== label) this.scopeLabel.textContent = label;
+      }
       const view = projection(camera, w / h, this.bounds.span);
       this.scene.set(view);
       const eye = offset(camera.target, basis(camera.yaw, camera.pitch).forward, -camera.distance);
@@ -471,13 +486,11 @@ export class MapViewer {
       this.scene[35] = pov || this.cut.value === this.cut.max ? 1e9 : Number(this.cut.value);
       this.north.style.transform = 'rotate(' + (camera.yaw - Math.PI / 2) + 'rad)';
       if (this.controls.mode === 'orbit') this.drawLabels(view, w, h);
-      const { players, previous, time, timeline } = this;
       const cut = this.scene[35];
-      const effects = timeline?.effects;
       const id = chase ? null : player?.id;
       if (id && this.fade.checked && !this.fade.parentElement.hidden)
         this.flash.style.opacity = String(.84 * (effects?.flashes.get(id) ?? 0));
-      const replay = this.playerToggle.checked ? { players, previous, time, timeline, pov: id, cut } : null;
+      const replay = this.playerToggle.checked ? { players, previous, time, timeline, pov: id, scoped, cut } : null;
       const figures = replay ? [] : this.figures.build(players, previous, time, player?.id, cut);
       this.renderer.draw(this.scene, figures, replay, effects, time);
     });

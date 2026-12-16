@@ -174,7 +174,7 @@ export async function prepareAgents(device, format, scene, shadow, sampler, sign
     }
     return {
       destroy,
-      pose(map, { players, previous, time, timeline, pov, cut }) {
+      pose(map, { players, previous, time, timeline, pov, scoped, cut }) {
         const { elapsed, history } = motionHistory(timeline);
         const effects = timeline?.effects;
         const visible = [], view = [], flares = [];
@@ -191,7 +191,7 @@ export async function prepareAgents(device, format, scene, shadow, sampler, sign
           const last = previous.find((q) => q.id === p.id);
           const item = p.flags & 8 ? null : data.equipment[itemName(p)];
           if (p.id === pov) {
-            if (!item) continue;
+            if (scoped || !item) continue;
             const action = viewAction(item, p, time, timeline);
             const moving = last && Math.hypot(last.x - p.x, last.y - p.y) > 4 * elapsed;
             const at = animator.view(matrices, slots * stride, rig, item, action, time, moving);

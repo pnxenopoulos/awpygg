@@ -68,6 +68,25 @@
   width: 100%;
   height: 100%;
 }
+.scene-scope {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle var(--radius), transparent 78%, #0002 89%, #0008 97%, #030405 100%),
+    linear-gradient(#080a0d, #080a0d) center / 100% 1px no-repeat,
+    linear-gradient(#080a0d, #080a0d) center / 1px 100% no-repeat;
+}
+.scene-scope span {
+  position: absolute;
+  bottom: 16px;
+  left: 14px;
+  background: #0e1219dc;
+  color: #e0e5ea;
+  padding: 5px 8px;
+  border-radius: 3px;
+  font: 500 .76rem var(--mono);
+}
 .scene-flash {
   position: absolute;
   inset: 0;
@@ -284,6 +303,21 @@
 #map-panel .scene.local-scene .scene-footer small {
   display: block;
   white-space: normal;
+}
+.map-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#toggle-fov {
+  border: 1px solid #424c5b;
+  border-radius: 4px;
+  height: 28px;
+}
+#toggle-fov[aria-pressed="true"] {
+  border-color: #94713c;
+  background: #372e20;
+  color: var(--gold);
 }
 .map-mode {
   display: flex;

@@ -1,4 +1,5 @@
 import { drawUtility } from './effects.js';
+import { fieldOfView, normalFov } from './fov.js';
 import { placeLabel } from './map-labels.js';
 import { drawItemIcon, itemName, itemUrl } from './equipment.js';
 const colors = { 2: '#ffc06a', 3: '#93c8ff' };
@@ -36,7 +37,32 @@ export function imageBounds(img) {
       };
 }
 
+// A short angular guide, independent of the viewport aspect ratio. Draw
+// behind every marker and label so overlapping fans don't obscure players.
+export function drawCone(ctx, p, fov, radius, selected) {
+  const color = colors[p.side];
+  const angle = -p.yaw * Math.PI / 180;
+  const half = fov * Math.PI / 360;
+  const scoped = fov < normalFov;
+  const { x, y } = p;
+  const fill = ctx.createRadialGradient(x, y, 0, x, y, radius);
+  fill.addColorStop(0, color + (scoped || selected ? 'c0' : '85'));
+  fill.addColorStop(.65, color + (scoped || selected ? '64' : '38'));
+  fill.addColorStop(1, color + (scoped || selected ? '35' : '13'));
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.arc(x, y, radius, angle - half, angle + half);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineWidth = selected || scoped ? 1.45 : 1;
+  ctx.strokeStyle = selected ? '#fff' : color + (scoped ? 'ec' : '90');
+  ctx.stroke();
+}
+
 export class Radar {
+  showFov = false;
+
   constructor(canvas, onSelect) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
@@ -208,6 +234,18 @@ export class Radar {
     const onFloor = (z) =>
       !section ||
       (z >= +section.AltitudeMin && z < +section.AltitudeMax) === this.lower;
+    const points = this.players
+      .filter((p) => p.hp > 0 && p.x !== missing && p.y !== missing && onFloor(p.z))
+      .map((p) => {
+        const [x, y] = project(p.x, p.y);
+        return { ...p, x, y, fov: fieldOfView(p, this.effects) };
+      });
+    if (this.showFov) {
+      const radius = Math.max(62, size * .12);
+      ctx.save();
+      for (const p of points) drawCone(ctx, p, p.fov, radius, p.id === this.selected);
+      ctx.restore();
+    }
     drawUtility(
       ctx,
       this.effects,
@@ -232,16 +270,8 @@ export class Radar {
       ctx.fillText(site.name, x, y);
     }
     ctx.restore();
-    const live = this.players.filter(
-      (p) => p.hp > 0 && p.x !== missing && p.y !== missing && onFloor(p.z),
-    );
-    const points = live
-      .map((p) => {
-        const [x, y] = project(p.x, p.y);
-        return { ...p, x, y };
-      })
-      .filter((p) => p.x >= 0 && p.x <= w && p.y >= 0 && p.y <= h);
-    const occupied = points.map((p) => ({
+    const visible = points.filter((p) => p.x >= 0 && p.x <= w && p.y >= 0 && p.y <= h);
+    const occupied = visible.map((p) => ({
       x: p.x - 8,
       y: p.y - 8,
       w: 16,
@@ -268,7 +298,7 @@ export class Radar {
       occupied.push({ x: x - 9, y: y - 9, w: 18, h: 18 });
     }
     const labels = [];
-    for (const p of points) {
+    for (const p of visible) {
       const { x, y } = p,
         color = colors[p.side],
         selected = p.id === this.selected;
@@ -321,7 +351,7 @@ export class Radar {
       }
 
       const text = p.name,
-        item = itemName(p.weapon);
+        item = itemName(p.weapon) + (this.showFov && p.fov < normalFov ? ' · ' + p.fov + '°' : '');
       const icon = this.getIcon(p.weapon);
       ctx.font = '600 12px Barlow,sans-serif';
       const nameWidth = ctx.measureText(text).width;

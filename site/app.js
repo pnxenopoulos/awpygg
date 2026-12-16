@@ -886,8 +886,16 @@ function updateScene(effects) {
   mapViewer.setFrame(currentPlayers, previous, currentTick() / rate(), selected,
     { frames, index: frameIndex, lo: round().lo, rate: rate(), effects: effects ?? roundEffects.at(currentTick()) });
 }
+const coneButton = $('toggle-fov');
+coneButton.onclick = () => {
+  radar.showFov = !radar.showFov;
+  coneButton.setAttribute('aria-pressed', String(radar.showFov));
+  coneButton.title = (radar.showFov ? 'Hide' : 'Show') + ' field of view cones';
+  radar.draw();
+};
 function setMapView(use3d) {
   scene.hidden = !use3d;
+  coneButton.hidden = use3d;
   $('stage').hidden = use3d;
   document.querySelector('.map-legend').hidden = use3d;
   $('view-radar').setAttribute('aria-pressed', String(!use3d));

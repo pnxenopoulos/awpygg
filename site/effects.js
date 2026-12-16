@@ -41,6 +41,7 @@ export class RoundEffects {
     this.rate = rate;
     const overlaps = (effect) =>
       effect.start <= round.end_tick && effect.end >= round.start;
+    this.scopes = (data?.scopes ?? []).filter(overlaps);
     this.areas = (data?.areas ?? []).filter(overlaps);
     this.tracks = (data?.flights ?? []).filter(overlaps);
     this.bursts = (data?.bursts ?? []).filter(
@@ -51,6 +52,9 @@ export class RoundEffects {
 
   at(tick) {
     const active = (effect) => effect.start <= tick && tick <= effect.end;
+    const scopes = new Map();
+    for (const interval of this.scopes)
+      if (active(interval)) scopes.set(interval.id, interval.fov);
     const areas = this.areas.filter(active).map((area) => {
       const changes = area.cells ?? [];
       const index = upperBound(changes, tick, sampleTick) - 1;
@@ -116,7 +120,7 @@ export class RoundEffects {
       // Some recordings only include the completed plant.
       planting = { id: plant.actor_id, progress: 1 - (plant.tick - tick) / (3.2 * this.rate) };
     }
-    return { areas, flights, bursts, firing, shotAges, flashes, bomb, planting, dropped, throws };
+    return { areas, flights, bursts, firing, shotAges, flashes, bomb, planting, dropped, throws, scopes };
   }
 }
 

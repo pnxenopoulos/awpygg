@@ -34,6 +34,12 @@ Use the full version in `package.json` and [CHANGELOG.md](CHANGELOG.md). For eac
 - **Map drawing** lets you mark player positions, routes and grenade paths on eight CS2 maps. Download a PNG or share a link so teammates can edit a copy.
 - **Win probability calculator** estimates each side’s chance of winning a round. Change the map, clock, bomb state and player loadouts to see how the odds shift. Copy a scenario link to share the full setup.
 
+## Field of view
+
+In **Tactical map**, click the fan icon beside **Radar** to toggle team-colored field of view cones. The cones are hidden by default. They follow each live player's facing direction and narrow when the recorded camera zooms in. The label shows the scoped angle in degrees. The cones illustrate viewing direction and angle, so they can extend through walls and smoke.
+
+In **3D**, follow a player in first person to see the same zoom changes, a circular scope overlay and the recorded angle. Third person and free flight keep their usual framing. Both views use the demo's camera FOV on a 4:3 reference frame and default to 90° when scope data is unavailable. Zoom changes take effect at the recorded tick, including when seeking.
+
 ## Exploring in 3D
 
 Drag to orbit, Shift-drag to pan and scroll to zoom. On touchscreens, pan with two fingers or pinch to zoom. Lower **Height** to cut away ceilings. Double-click a floor to enter free flight at eye height. Drag to look around, move with WASD, use Q/E to descend or climb and hold Shift to move faster. Reset returns to the full overview.
@@ -70,7 +76,7 @@ Player models work on all supported 3D replay maps, including in **Geometry** mo
 
 The viewer uses Phoenix for T and SAS for CT, with stock equipment finishes. It samples the installed clips at demo time. Movement, stance and view angles drive third-person poses. Item switches, shot events, reload flags, observed grenade flights and plant events drive first-person animations. The renderer attaches the equipment to the player, follows airborne utility and places the bomb at the recorded plant position. A dropped bomb stays at the recorded drop position until the next pickup.
 
-Awpy's frames omit the full animation graph and individual cosmetics. Some items share clips. Sway, firing effects, transitions, throw timing and missing plant starts are estimated. Ragdolls, interactive smoke, scope views and exact client camera settings are omitted. Older replay data may lack reload, thrower or flash information.
+Awpy's frames omit the full animation graph and individual cosmetics. Some items share clips. Sway, firing effects, transitions, throw timing and missing plant starts are estimated. Ragdolls, interactive smoke and exact client camera settings are omitted. Older replay data may lack reload, thrower or flash information.
 
 ## GitHub Pages
 

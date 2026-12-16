@@ -1,3 +1,5 @@
+import { cameraScale, fieldOfView } from '../fov.js';
+
 // AWMH v1 is the same indexed, Z-up visibility mesh used by Awpy in WASM.
 export function decodeMesh(buffer) {
   const invalid = () => { throw Error('Invalid or unsupported Awpy map geometry.'); };
@@ -61,8 +63,9 @@ export function overview({ center, span }, aspect) {
   };
 }
 
-export function playerView(p) {
+export function playerView(p, effects) {
   return {
+    fov: fieldOfView(p, effects),
     target: [p.x, p.y, p.z + (p.crouched ? 46 : 64)],
     yaw: p.yaw * radians,
     pitch: p.pitch * radians,
@@ -77,7 +80,8 @@ export function projection(camera, aspect, span, sun = false) {
   const eye = offset(camera.target, forward, -camera.distance);
   const near = sun ? 0 : Math.max(1, camera.distance / 160);
   const far = sun ? span * 4 : Math.max(span * 5, camera.distance + span * 2);
-  const scale = sun ? 1.4 / span : camera.distance ? 2 : 1.32;
+  const scale = sun ? 1.4 / span : camera.distance ? 2
+    : camera.fov ? cameraScale(camera.fov, aspect) : 1.32;
   const depth = (sun ? 1 : far) / (far - near);
   const m = new Float32Array(16);
   for (let i = 0; i < 4; i++) {

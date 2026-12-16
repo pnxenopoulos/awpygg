@@ -14,9 +14,116 @@ pub struct Effects {
     areas: Vec<Area>,
     bursts: Vec<Burst>,
     shots: BTreeMap<String, Vec<i32>>,
+    scopes: Vec<Scope>,
     blinds: Vec<(i32, String, f32)>,
     blasts: Vec<i32>,
     bomb_actions: Vec<BombAction>,
+}
+
+// Camera services record the actual FOV at each zoom level. PlayerState
+// only exposes a boolean, so collect intervals in the existing effects pass.
+#[derive(Serialize)]
+struct Scope {
+    id: String,
+    start: i32,
+    end: i32,
+    fov: u8,
+}
+
+struct CameraKeys {
+    scoped: Option<u64>,
+    fov: Option<u64>,
+    health: Option<u64>,
+    controller: Option<u64>,
+    steamid: Option<u64>,
+    name: Option<u64>,
+}
+
+impl CameraKeys {
+    fn new(pawn: &Serializer, controller: &Serializer) -> Self {
+        Self {
+            scoped: pawn.resolve_field_key("m_bIsScoped"),
+            fov: pawn.resolve_field_key("m_pCameraServices.m_iFOV"),
+            health: pawn.resolve_field_key("m_iHealth"),
+            controller: pawn.resolve_field_key("m_hController"),
+            steamid: controller.resolve_field_key("m_steamID"),
+            name: controller.resolve_field_key("m_iszPlayerName"),
+        }
+    }
+
+    fn read(&self, pawn: &Entity) -> Option<u8> {
+        if !pawn.active || !pawn.get_bool(self.scoped) || pawn.get_i64(self.health) <= 0 {
+            return None;
+        }
+        let fov = pawn.get_i64(self.fov);
+        (1..90).contains(&fov).then_some(fov as u8)
+    }
+}
+
+#[derive(Default)]
+struct Cameras {
+    keys: Option<CameraKeys>,
+    // Pawn index -> (serial, controller handle, open interval).
+    active: HashMap<i32, (u32, u32, usize)>,
+    scopes: Vec<Scope>,
+}
+
+impl Cameras {
+    fn observe(&mut self, ctx: &awpy::Context) {
+        let (Some(pawn), Some(controller)) = (
+            ctx.serializers().get("CCSPlayerPawn"),
+            ctx.serializers().get("CCSPlayerController"),
+        ) else {
+            return;
+        };
+        let keys = self
+            .keys
+            .get_or_insert_with(|| CameraKeys::new(pawn, controller));
+        let entities = ctx.entities();
+        // A stationary camera need not have an update on every tick.
+        // End the interval at the last valid tick, including on slot reuse.
+        self.active.retain(|&index, &mut (serial, handle, slot)| {
+            let Some(pawn) = entities.get(index) else {
+                return false;
+            };
+            let scope = &mut self.scopes[slot];
+            if pawn.id().serial != serial
+                || keys.read(pawn) != Some(scope.fov)
+                || pawn.get_handle(keys.controller) != Some(handle)
+            {
+                return false;
+            }
+            scope.end = ctx.tick();
+            true
+        });
+        for &index in entities.updated_indices() {
+            let Some(pawn) = entities.get(index) else {
+                continue;
+            };
+            if pawn.class_name.as_ref() != "CCSPlayerPawn" || self.active.contains_key(&index) {
+                continue;
+            }
+            let Some(fov) = keys.read(pawn) else { continue };
+            let Some(handle) = pawn.get_handle(keys.controller) else {
+                continue;
+            };
+            let Some(owner) = entities.get_by_handle(handle) else {
+                continue;
+            };
+            let Some(name) = owner.get_string(keys.name) else {
+                continue;
+            };
+            let id = super::identity(owner.get_u64(keys.steamid), &name);
+            self.active
+                .insert(index, (pawn.id().serial, handle, self.scopes.len()));
+            self.scopes.push(Scope {
+                id,
+                start: ctx.tick(),
+                end: ctx.tick(),
+                fov,
+            });
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -238,9 +345,18 @@ pub fn collect(
     }
     super::report_progress("effects", 0);
     let mut inferno_keys = None;
+    let mut cameras = Cameras::default();
     parser.run_to_end_with_events_filtered(
-        &HashSet::from(["CInferno", "CCSTeam", "CCSGameRulesProxy", "CPlantedC4"]),
+        &HashSet::from([
+            "CInferno",
+            "CCSTeam",
+            "CCSGameRulesProxy",
+            "CPlantedC4",
+            "CCSPlayerPawn",
+            "CCSPlayerController",
+        ]),
         |ctx, events| {
+            cameras.observe(ctx);
             scoreboard.observe(ctx, events);
             observations.observe(ctx);
             for e in events {
@@ -384,6 +500,7 @@ pub fn collect(
         .collect();
     Ok(Effects {
         bomb_actions,
+        scopes: cameras.scopes,
         blinds,
         blasts,
         plant_positions,

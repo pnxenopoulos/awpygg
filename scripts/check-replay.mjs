@@ -456,6 +456,11 @@ assert.ok(!effects.at(19522).firing.has(shooter));
 assert.ok(effects.at(19523).firing.has(shooter));
 assert.equal(effects.at(19524).shotAges.get(shooter), 1 / meta.rate);
 const recorded = new RoundEffects({
+  scopes: [
+    { id: '1', start: 90, end: 99, fov: 40 },
+    { id: '1', start: 100, end: 103, fov: 10 },
+    { id: '2', start: 98, end: 112, fov: 15 },
+  ],
   blinds: [[102, '1', 2.5], [108, '2', .25]],
   blasts: [400],
   bomb_actions: [
@@ -470,6 +475,13 @@ const recorded = new RoundEffects({
   start: 80, end_tick: 400,
   events: [{ tick: 340, kind: 'finish_plant', actor_id: '2', x: 1, y: 2, z: 3 }],
 }, 64);
+assert.equal(recorded.at(89).scopes.size, 0);
+assert.equal(recorded.at(90).scopes.get('1'), 40);
+assert.equal(recorded.at(100).scopes.get('1'), 10);
+assert.equal(recorded.at(103).scopes.get('2'), 15);
+assert.equal(recorded.at(104).scopes.has('1'), false);
+assert.equal(recorded.at(99).scopes.get('1'), 40);
+assert.equal(plantEffects.at(94753).scopes.size, 0, 'Older recordings have no zoom metadata');
 assert.deepEqual(recorded.at(95).dropped, [6, 5, 4]);
 assert.equal(recorded.at(100).dropped, null);
 assert.equal(recorded.at(101).flashes.size, 0);
