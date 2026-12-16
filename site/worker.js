@@ -1,28 +1,8 @@
 import init, { DemoBuffer } from './pkg/awpygg.js';
+import { mapAssets } from './spatial.js';
 
 function report(status, progress) {
   self.postMessage({ status, progress });
-}
-
-// Only public map assets are fetched. Demo bytes stay in this worker.
-async function mapAssets(map) {
-  const base = './assets/spatial/';
-  const catalog = await fetch(base + 'maps.json');
-  if (!catalog.ok) throw Error('Map catalog unavailable');
-  const maps = await catalog.json();
-  const suffixes = Object.hasOwn(maps, map) ? maps[map] : [];
-  const load = async (suffix) => {
-    if (!suffixes.includes(suffix)) return new Uint8Array();
-    const res = await fetch(base + encodeURIComponent(map) + suffix + '.gz');
-    if (!res.ok) throw Error('Map asset unavailable');
-    const stream = res.body.pipeThrough(new DecompressionStream('gzip'));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
-  };
-  return Promise.all(
-    ['.nav', '.mesh'].map((suffix) =>
-      load(suffix).catch(() => new Uint8Array()),
-    ),
-  );
 }
 
 // A file-sized ArrayBuffer plus a second copy inside WASM can exhaust the tab
@@ -87,13 +67,9 @@ self.onmessage = async ({ data: file }) => {
   try {
     const demo = await readDemo(file);
     report('Loading map data for plant support…', 0.35);
-    let assets;
-    try {
-      assets = await mapAssets(demo.map_name());
-    } catch {
-      // Awpy assigns an uncontested plant to its planter when map data is missing.
-      assets = [new Uint8Array(), new Uint8Array()];
-    }
+    // A missing catalog during a deployment must not block the 2D replay.
+    const catalog = await import('./assets/spatial/maps.js').catch(() => null);
+    let assets = await mapAssets(catalog?.default ?? {}, demo.map_name());
     report('Reading rounds and player statistics…', 0.5);
     const metadata = JSON.parse(demo.index_with_map(...assets));
     metadata.plantSupportAvailable = assets.every((file) => file.length > 0);

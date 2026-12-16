@@ -942,15 +942,13 @@ $('view-radar').onclick = () => {
 $('view-3d').onclick = () => open3D();
 async function open3D(id) {
   if (selected) selectPlayer(null);
+  $('scene-styles').disabled = false;
   setMapView(true);
   const mesh = mapMesh;
   try {
     const { MapViewer } = await import('./map3d/viewer.js');
     if (scene.hidden || mesh !== mapMesh) return;
-    mapViewer ??= new MapViewer(scene, {
-      replay: true,
-      onCameraChange: syncCamera,
-    });
+    mapViewer ??= new MapViewer(scene, syncCamera);
     if (loadedMesh !== mesh) {
       loadedMesh = mesh;
       sceneLoad = mapViewer.load(mesh, transform, mapKey);

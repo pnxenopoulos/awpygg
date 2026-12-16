@@ -55,17 +55,14 @@ app.MapGet("/__cs2/players/blocks/{id:int}", (int id) => players.Value is { } mo
 
 // Only this local server opts the viewer in. The normal static site never
 // queries localhost and the game directory is never a static file root.
-foreach (var path in new[] { "/", "/tools/map-viewer/" })
-{
-    var html = File.ReadAllText(Path.Combine(dist, path.Trim('/'), "index.html"))
-        .Replace("</head>", "<meta name=\"awpy-local-cs2\" content=\"de_dust2\" /></head>");
-    app.MapGet(path, () => Results.Content(html, "text/html"));
-    app.MapGet(path + "index.html", () => Results.Content(html, "text/html"));
-}
+IResult Viewer() => Results.Content(File.ReadAllText(Path.Combine(dist, "index.html"))
+    .Replace("</head>", "<meta name=\"awpy-local-cs2\" content=\"de_dust2\" /></head>"), "text/html");
+app.MapGet("/", Viewer);
+app.MapGet("/index.html", Viewer);
 var provider = new PhysicalFileProvider(dist);
 app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = provider });
 app.UseStaticFiles(new StaticFileOptions { FileProvider = provider });
 app.Lifetime.ApplicationStarted.Register(() =>
-    Console.WriteLine($"Open http://127.0.0.1:{port}/tools/map-viewer/?map=de_dust2#b-site"));
+    Console.WriteLine($"Open http://127.0.0.1:{port}/ and select a demo."));
 await app.RunAsync();
 return 0;

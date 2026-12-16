@@ -31,7 +31,14 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: wasm-pack
-      - name: Build WASM, check replay playback and generate the versioned site
+      - name: Cache verified Awpy map archives
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/awpy-data
+          key: awpy-data-${{ hashFiles('scripts/build-spatial.py') }}
+      - name: Build site and verify replay, map checksums and download sizes
+        env:
+          AWPY_ARCHIVE_CACHE: ${{ runner.temp }}/awpy-data
         run: make build
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

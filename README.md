@@ -30,7 +30,6 @@ Use the full version in `package.json` and [CHANGELOG.md](CHANGELOG.md). For eac
 
 ## Standalone tools
 
-- **[3D map viewer](http://localhost:4174/tools/map-viewer/)** opens on Dust II. Pick a map to load its geometry. The URL keeps the selected map, for example `/tools/map-viewer/?map=de_nuke`.
 - **Map drawing** lets you mark player positions, routes and grenade paths on eight CS2 maps. Download a PNG or share a link so teammates can edit a copy.
 - **Win probability calculator** estimates each side’s chance of winning a round. Change the map, clock, bomb state and player loadouts to see how the odds shift. Copy a scenario link to share the full setup.
 
@@ -41,6 +40,8 @@ In **Tactical map**, click the fan icon to toggle team-colored field of view con
 In **3D**, follow a player in first person to see the same zoom changes, a circular scope overlay and the recorded angle. Free flight keeps its usual framing. Both views use the demo's camera FOV on a 4:3 reference frame and default to 90° when scope data is unavailable. Zoom changes take effect at the recorded tick, including when seeking.
 
 ## Exploring in 3D
+
+Open a demo and choose **3D** in **Tactical map**. Supported maps are Ancient, Anubis, Cache, Cbble, Dust II, Inferno, Mirage, Nuke, Overpass, Train and Vertigo. Other maps keep the 2D replay. Without spatial data, some plant support calculations are unavailable and the planter receives unassigned credit.
 
 Free flight starts above the map. Drag to look around, move with WASD, use Q/E to descend or climb and hold Shift to move faster. Shift-drag to pan and scroll to move forward or back. On touchscreens, pan with two fingers or pinch to move. Lower **Height** to cut away ceilings. Double-click a floor to move to eye height. Reset returns to the full overview.
 
@@ -54,7 +55,7 @@ The viewer uses WebGPU with a WebGL 2 fallback. It renders the same simplified A
 
 The geometry omits visual details such as moving doors. Smoke uses layered particles and can extend through walls. The viewer cannot establish exactly what was visible in CS2. Switching cameras and rendering effects has no impact on statistics.
 
-`make build` runs `scripts/check-map-viewer.mjs` against the packaged meshes. For a browser check, open Dust II, lower the height, enter free flight, switch to another map, then open a local demo and check POV while scrubbing the timeline.
+`make build` checks all eleven maps. To test the viewer, open a Dust II demo, switch to 3D, lower the height, click a player and scrub the timeline. Open another demo to check that the map and camera reset.
 
 ### Dust II with local CS2 assets
 
@@ -64,11 +65,9 @@ With CS2 installed, the .NET 10 SDK and the build tools above, run `make serve-c
 make serve-cs2 CS2_DIR="/path/to/Counter-Strike Global Offensive/game/csgo"
 ```
 
-Open [local Dust II](http://127.0.0.1:4184/tools/map-viewer/) or choose **3D** in a [local Dust II replay](http://127.0.0.1:4184/). Set `CS2_PORT` to change the port. The browser needs WebGPU and BC texture compression for **Local CS2**. The lightweight mesh stays visible while the scene loads.
+Open a Dust II demo on the [local CS2 server](http://127.0.0.1:4184/) and choose **3D**. Set `CS2_PORT` to change the port. With WebGPU and BC texture compression, the viewer loads local materials and baked lighting automatically. The lightweight mesh stays visible while the scene loads. Other maps and unsupported browsers use the lightweight mesh.
 
-The viewer loads the local materials and baked lighting automatically. The standalone viewer's **Fly to** menu jumps to [A site](http://127.0.0.1:4184/tools/map-viewer/?map=de_dust2#a-site), [B site](http://127.0.0.1:4184/tools/map-viewer/?map=de_dust2#b-site) or [Mid](http://127.0.0.1:4184/tools/map-viewer/?map=de_dust2#mid). Other maps and unsupported browsers use the lightweight mesh.
-
-The loopback server reads the installed packages with [ValveResourceFormat](https://github.com/ValveResourceFormat/ValveResourceFormat). It holds about 690 MiB of scene data in memory and sends it to the local browser on each load. Allow additional memory for the GPU and replay. The server serves only the built site and that scene. The static build and Git contain no extracted CS2 scene data. Stop the server with Ctrl+C. Run `make check-cs2` in a second terminal to verify the local scene and its buffers.
+The loopback server reads the installed packages with [ValveResourceFormat](https://github.com/ValveResourceFormat/ValveResourceFormat). It holds about 690 MiB of scene data in memory and sends it to the local browser on each load. Allow additional memory for the GPU and replay. It serves the built site, local scene and player assets. The static build and Git contain no extracted CS2 scene data. Stop the server with Ctrl+C. Run `make check-cs2` in a second terminal to verify the local scene and its buffers.
 
 The renderer reads the static world, material textures up to 1024 pixels per side, the HDR sky, full-resolution baked lightmaps, directional irradiance, sun shadows and light probes. It targets Dust II lighting format 8.2. Material blending, probe selection, reflections, exposure and tone mapping are approximations. Moving objects and effects can differ from CS2. Picking and statistics still use Awpy geometry.
 
@@ -85,3 +84,14 @@ Awpy's frames omit the full animation graph and individual cosmetics. Some items
 ## GitHub Pages
 
 The workflow builds the WASM package, verifies the replay fixture, and deploys `dist/` on a push to `main` or a manual run. When enabling hosting, choose **GitHub Actions** in the repository's Pages settings, set the custom domain to `awpy.gg`, and point its DNS at GitHub Pages. The site includes a matching `CNAME` and uses relative asset URLs for both project and custom-domain hosting.
+
+### Replay map delivery
+
+- **Build.** `scripts/build-spatial.py` reads two pinned [Awpy data](https://github.com/pnxenopoulos/awpy-data) archives. Actions caches the archives outside `dist/` and the build checks their SHA-256 digests even on cache hits. Only the eleven selected navigation files and visibility meshes ship. The packer groups vertex bytes by position, delta-encodes triangle indices and gzip-compresses each file. The build decodes every file with the browser decoder and verifies the original SHA-256.
+- **First visit.** Opening the homepage loads no map binaries. When a demo opens, the worker requests its map's two files for plant support and win probability. It passes the decoded mesh to the viewer by transferring the buffer. Selecting **3D** loads the renderer scripts and styles and reuses that mesh. The public site uses the Awpy geometry and simplified figures. No demo uploads, game installation, .NET server or API are needed.
+- **Repeat visits.** Each binary has a URL containing the format version and a hash of its original bytes. Changing the site or a different map leaves that URL alone. The worker keeps compressed public map files in the browser's [Cache Storage](https://developer.mozilla.org/en-US/docs/Web/API/Cache), verifies each read and replaces damaged or outdated entries. Clearing site data, storage eviction or disabled storage can cause another download. The cache contains no demos or personal data.
+- **Budget.** The Actions summary lists the compressed size of each map. The build checks limits of 4 MiB per map and 24 MiB for all map binaries combined. To update the source data, change the release and both archive digests in `scripts/build-spatial.py`. For an incompatible encoding change, bump the binary format prefix in the packer, loader and build check together.
+
+The eleven maps currently total 20.83 MiB. Cold downloads range from 0.54 MiB for Vertigo to 3.52 MiB for Inferno. The entire static artifact is about 30 MiB. [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) include a 1 GB site limit and a soft 100 GB monthly bandwidth limit. Include the rest of the site when estimating traffic.
+
+Keep the detailed local assets out of the Pages artifact. The current local Dust II scene and shared player assets alone total about 867 MiB. If distributing detailed assets becomes feasible, publish separately versioned, opt-in map and shared player packs on object storage with a CDN. Load them only on 3D selection, show the download size up front and keep the lightweight view usable during loading or on failure.

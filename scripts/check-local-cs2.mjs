@@ -5,11 +5,10 @@ import { Animator } from '../site/map3d/animation.js';
 
 const port = Number(process.argv[2] ?? 4184);
 const get = (path, headers) => fetch('http://127.0.0.1:' + port + path, { headers });
-for (const path of ['/', '/tools/map-viewer/']) {
-  const marker = /<meta name="awpy-local-cs2" content="de_dust2"/;
-  assert.match(await (await get(path)).text(), marker);
-  assert.doesNotMatch(await readFile(new URL('../dist' + path + 'index.html', import.meta.url), 'utf8'), marker);
-}
+const marker = /<meta name="awpy-local-cs2" content="de_dust2"/;
+assert.match(await (await get('/')).text(), marker);
+assert.doesNotMatch(await readFile(new URL('../dist/index.html', import.meta.url), 'utf8'), marker);
+assert.equal((await get('/tools/map-viewer/')).status, 404);
 assert.equal((await get('/__cs2/scene', { Origin: 'https://example.org' })).status, 403);
 assert.equal((await get('/__cs2/blocks/-1')).status, 404);
 assert.equal((await get('/__cs2/pak01_dir.vpk')).status, 404);

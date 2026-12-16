@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { cp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,6 +50,7 @@ if (!index.includes('{{version}}') || !changelog.includes('{{releases}}'))
   );
 await rm(dist, { recursive: true, force: true });
 await cp(join(root, 'site'), dist, { recursive: true });
+execFileSync('python3', ['scripts/build-spatial.py'], { cwd: root, stdio: 'inherit' });
 await writeFile(
   join(dist, 'index.html'),
   index.replaceAll('{{version}}', displayVersion(version)),

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { gunzipSync } from 'node:zlib';
+import { appendFile, readFile, readdir } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import catalog from '../dist/assets/spatial/maps.js';
+import { decodeAsset } from '../site/spatial.js';
 import { Frames } from '../site/replay.js';
 import { inventoryItems } from '../site/map3d/player-hud.js';
 import { drawCone, lowerFloor, radarImage, radarPoint } from '../site/radar.js';
@@ -13,10 +15,24 @@ import {
 } from '../site/map3d/scene.js';
 
 const asset = (name) => readFile(new URL('../dist/assets/' + name, import.meta.url));
-const catalog = JSON.parse(await asset('spatial/maps.json'));
 const maps = JSON.parse(await asset('game/maps.json'));
-const names = Object.keys(catalog).filter((map) => catalog[map].includes('.mesh'));
-assert.ok(names.includes('de_dust2'));
+const names = Object.keys(catalog);
+assert.deepEqual(names, [
+  'de_ancient', 'de_anubis', 'de_cache', 'de_cbble', 'de_dust2', 'de_inferno',
+  'de_mirage', 'de_nuke', 'de_overpass', 'de_train', 'de_vertigo',
+]);
+const files = await readdir(new URL('../dist/assets/spatial/', import.meta.url));
+assert.equal(files.length, 1 + 2 * names.length);
+const summary = ['### Replay map downloads', '', '| Map | Navigation | Geometry | Total |', '| --- | ---: | ---: | ---: |'];
+const mib = (n) => (n / 1048576).toFixed(2) + ' MiB';
+let total = 0;
+async function checkFile(map, kind) {
+  const hash = catalog[map][kind];
+  const file = await asset('spatial/' + map + '.' + kind + '.v1.' + hash + '.bin');
+  const bytes = await decodeAsset(new Response(file), kind, hash);
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), hash, map + ' ' + kind);
+  return { size: file.length, bytes };
+}
 // The main radar and clickable minimap share a north-up overview.
 const dust = maps.de_dust2;
 assert.deepEqual(radarPoint(dust, dust.pos_x, dust.pos_y), [0, 0]);
@@ -26,8 +42,13 @@ assert.equal(lowerFloor(maps.de_nuke, -496), true);
 assert.equal(lowerFloor(maps.de_nuke, -495), false);
 assert.equal(radarImage('de_nuke', true), './assets/game/radars/de_nuke_lower.png');
 for (const map of names) {
-  const raw = gunzipSync(await asset('spatial/' + map + '.mesh.gz'));
-  const mesh = decodeMesh(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+  const nav = await checkFile(map, 'nav');
+  const geometry = await checkFile(map, 'mesh');
+  const size = nav.size + geometry.size;
+  summary.push('| ' + [map, mib(nav.size), mib(geometry.size), mib(size)].join(' | ') + ' |');
+  total += size;
+  assert.ok(size <= 4 * 1048576, map + ' exceeds 4 MiB for a cold replay');
+  const mesh = decodeMesh(geometry.bytes.buffer);
   const bounds = mapBounds(mesh.vertices, maps[map]);
   assert.ok(bounds.low < bounds.high);
   for (const aspect of [.6, 1.85]) {
@@ -43,6 +64,12 @@ for (const map of names) {
     }
   }
 }
+
+assert.ok(total <= 24 * 1048576, 'Map downloads exceed 24 MiB across the site');
+summary.push('', 'All map binaries total ' + mib(total) + '. Each demo needs only its own map.', '');
+console.log(summary.join('\n'));
+if (process.env.GITHUB_STEP_SUMMARY)
+  await appendFile(process.env.GITHUB_STEP_SUMMARY, summary.join('\n') + '\n');
 
 // Two overlapping triangles. Lowering the ceiling makes the second floor pickable.
 const geometry = new ArrayBuffer(16 + 6 * 12 + 2 * 12);

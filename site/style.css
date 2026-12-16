@@ -596,6 +596,43 @@ h1 {
   width: 14px;
   height: 14px;
 }
+.map-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.map-actions .icon {
+  border: 1px solid #424c5b;
+  border-radius: 4px;
+  height: 28px;
+}
+.map-actions .icon[aria-pressed="true"] {
+  border-color: #94713c;
+  background: #372e20;
+  color: var(--gold);
+}
+.map-mode {
+  display: flex;
+  font-size: .86rem;
+  border: 1px solid #424c5b;
+  border-radius: 4px;
+}
+.map-mode button {
+  padding: 4px 12px;
+  font-weight: 600;
+}
+.map-mode [aria-pressed="true"] {
+  color: var(--gold);
+  background: #372e20;
+}
+@media (max-width: 380px) {
+  .map-actions {
+    gap: 4px;
+  }
+  .map-mode button {
+    padding-inline: 8px;
+  }
+}
 .map-legend {
   border-top: 1px solid var(--line);
   display: flex;

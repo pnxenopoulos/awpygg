@@ -1,5 +1,5 @@
 import {
-  basis, decodeMesh, mapBounds, offset, pickSurface, playerView, project, projection, radians, sceneUniforms,
+  basis, decodeMesh, mapBounds, offset, pickSurface, playerView, project, projection, sceneUniforms,
 } from './scene.js';
 import { normalFov } from '../fov.js';
 import { placeLabel } from '../map-labels.js';
@@ -9,13 +9,6 @@ import { PlayerHud } from './player-hud.js';
 import { Minimap } from './minimap.js';
 import { webgpu } from './webgpu.js';
 import { webgl } from './webgl.js';
-
-// World coordinates, yaw and pitch for local Dust II shortcuts.
-const dustViews = {
-  'a-site': [[1200, 2100, 290], 100, 18],
-  'b-site': [[-1440, 2210, 245], 172, 18],
-  mid: [[-510, 1070, 112], 87, 6],
-};
 
 const template = `
   <div class="scene-viewport">
@@ -32,12 +25,6 @@ const template = `
       <div class="mini-field"></div>
       <span class="mini-name" aria-hidden="true"></span>
     </div>
-    <select class="scene-places" aria-label="Fly to" hidden>
-      <option value="" disabled selected>Fly to…</option>
-      <option value="a-site">A site</option>
-      <option value="b-site">B site</option>
-      <option value="mid">Mid</option>
-    </select>
     <div class="scene-actions">
       <label title="Hide geometry above this height in map units">
         Height <input type="range" aria-label="Cutaway height" /><output>Full</output>
@@ -65,18 +52,14 @@ export class MapViewer {
   followed = null;
   lastFollowed = null;
 
-  constructor(root, { replay = false, onCameraChange } = {}) {
+  constructor(root, onCameraChange) {
     this.root = root;
-    this.replay = replay;
     root.innerHTML = template;
     const get = (selector) => root.querySelector(selector);
     this.viewport = get('.scene-viewport');
     this.markers = get('.scene-markers');
     this.actions = get('.scene-actions');
     this.onCameraChange = onCameraChange;
-    this.places = get('.scene-places');
-    if (replay) this.places.remove();
-    else this.places.onchange = () => this.flyTo(this.places.value);
     this.cut = get('input');
     this.height = get('output');
     this.message = get('.scene-message');
@@ -84,10 +67,8 @@ export class MapViewer {
     this.scope = get('.scene-scope');
     this.scopeLabel = get('.scene-scope span');
     this.crosshair = get('.scene-crosshair');
-    if (replay) {
-      this.hud = new PlayerHud(get('.scene-hud'));
-      this.minimap = new Minimap(get('.scene-minimap'), (id) => this.follow(id));
-    }
+    this.hud = new PlayerHud(get('.scene-hud'));
+    this.minimap = new Minimap(get('.scene-minimap'), (id) => this.follow(id));
     this.flash = get('.scene-flash');
     this.cut.oninput = () => {
       this.height.textContent = this.cut.value === this.cut.max ? 'Full' : this.cut.value;
@@ -200,7 +181,7 @@ export class MapViewer {
       }
       if (id !== this.loadId) return;
       this.mesh = mesh;
-      this.minimap?.configure(map, radar);
+      this.minimap.configure(map, radar);
       this.bounds = mapBounds(mesh.vertices, radar);
       this.scene = sceneUniforms(this.bounds);
       this.cut.min = this.bounds.low;
@@ -213,12 +194,11 @@ export class MapViewer {
 
   upload() {
     this.renderer.upload(this.mesh);
-    this.places.hidden = !this.local;
     this.root.classList.remove('scene-loading');
     this.status('');
     this.reset();
     if (this.local && this.renderer.supportsCS2) this.loadSurface();
-    if (this.replay && this.renderer.supportsCS2) this.loadPlayers();
+    if (this.renderer.supportsCS2) this.loadPlayers();
   }
 
   cancelPlayers() {
@@ -227,7 +207,7 @@ export class MapViewer {
     this.flash.style.opacity = '0';
     this.scope.hidden = true;
     this.crosshair.hidden = true;
-    this.hud?.update(null);
+    this.hud.update(null);
   }
 
   async loadPlayers() {
@@ -268,16 +248,6 @@ export class MapViewer {
     this.redraw();
   }
 
-  flyTo(place) {
-    if (!this.local || !this.bounds || !Object.hasOwn(dustViews, place)) return false;
-    const [target, yaw, pitch] = dustViews[place];
-    this.cut.value = this.cut.max;
-    this.cut.oninput();
-    this.changeCamera(null);
-    this.controls.camera = { target: [...target], yaw: yaw * radians, pitch: pitch * radians, distance: 0 };
-    return true;
-  }
-
   reset() {
     if (!this.bounds) return;
     this.controls.reset(this.bounds);
@@ -301,10 +271,9 @@ export class MapViewer {
     this.controls.switchTo(id ? 'pov' : 'fly');
     // Wait for the next free-flight frame before showing projected names.
     this.markers.hidden = true;
-    this.places.value = '';
     this.cut.parentElement.hidden = !!id;
     for (const button of this.zoomButtons) button.hidden = !!id;
-    this.minimap?.update(this.players, id, this.timeline);
+    this.minimap.update(this.players, id, this.timeline);
     this.onCameraChange?.();
     if (focus) this.canvas.focus({ preventScroll: true });
     this.redraw();
@@ -321,7 +290,7 @@ export class MapViewer {
       this.changeCamera(null, false);
       return;
     }
-    this.minimap?.update(players, this.followed, timeline);
+    this.minimap.update(players, this.followed, timeline);
     this.redraw();
   }
 
@@ -395,7 +364,7 @@ export class MapViewer {
       const live = player && livePlayer(player);
       const effects = this.timeline?.effects;
       this.flash.style.opacity = live ? String(.84 * (effects?.flashes.get(followed) ?? 0)) : '0';
-      this.hud?.update(live ? player : null, this.timeline);
+      this.hud.update(live ? player : null, this.timeline);
       if (pov && !live) {
         this.scope.hidden = true;
         this.crosshair.hidden = true;
@@ -419,7 +388,7 @@ export class MapViewer {
       this.scene.set([...eye, Number(!camera.distance)], 40);
       this.scene[35] = pov || this.cut.value === this.cut.max ? 1e9 : Number(this.cut.value);
       const cut = this.scene[35];
-      if (this.replay && !pov) this.drawLabels(view, w, h, cut);
+      if (!pov) this.drawLabels(view, w, h, cut);
       const replay = this.renderer.playersReady ? { players, previous, time, timeline, pov: followed, scoped, cut } : null;
       const figures = replay ? [] : this.figures.build(players, previous, time, followed, cut);
       this.renderer.draw(this.scene, figures, replay, effects, time);
