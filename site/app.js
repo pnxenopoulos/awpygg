@@ -762,8 +762,9 @@ function renderFrame(index, force = false) {
   const tick = currentTick(),
     r = round();
   currentPlayers = frames.read(index);
-  radar.update(currentPlayers, selected, roundEffects.at(tick));
-  updateScene();
+  const effects = roundEffects.at(tick);
+  radar.update(currentPlayers, selected, effects);
+  updateScene(effects);
   if (!selected) renderRoster(currentPlayers);
   $('tick').textContent = tick.toLocaleString('en-US');
   $('elapsed').textContent = timecode((tick - playback.start) / rate());
@@ -878,12 +879,12 @@ document.addEventListener('keydown', (e) => {
     step(e.key === 'ArrowRight' ? 1 : -1);
   }
 });
-function updateScene() {
+function updateScene(effects) {
   if (scene.hidden || !mapViewer || loadedMesh !== mapMesh || frameIndex < 0) return;
   const prior = Math.max(round().lo, frameIndex - 1);
   const previous = prior < frameIndex ? frames.read(prior) : [];
   mapViewer.setFrame(currentPlayers, previous, currentTick() / rate(), selected,
-    { frames, index: frameIndex, lo: round().lo, rate: rate() });
+    { frames, index: frameIndex, lo: round().lo, rate: rate(), effects: effects ?? roundEffects.at(currentTick()) });
 }
 function setMapView(use3d) {
   scene.hidden = !use3d;

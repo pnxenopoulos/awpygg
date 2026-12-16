@@ -70,6 +70,28 @@ export class Frames {
     };
   }
 
+  // Look back only through the current animation window. This avoids decoding
+  // every player's whole loadout for each preceding tick during a POV seek.
+  actionStart(index, lo, player, windowTicks) {
+    for (let i = index - 1; i >= lo && this.ticks[index] - this.ticks[i] <= windowTicks; i--) {
+      const dict = this.chunks.findLast((chunk) => chunk.start <= i);
+      let offset = this.offsets[i];
+      const count = this.data.getUint16(offset, true);
+      offset += 2;
+      let active;
+      for (let n = 0; n < count; n++, offset += dict.rowBytes) {
+        if (dict.players[this.data.getUint16(offset, true)].id === player.id && this.data.getUint8(offset + 3)) {
+          active = dict.weapons[this.data.getUint16(offset + 22, true)];
+          if (player.reloading && !(this.data.getUint8(offset + 5) & 128)) return this.ticks[i + 1];
+          break;
+        }
+      }
+      if (!active) break;
+      if (active !== player.weapon) return this.ticks[i + 1];
+    }
+    return -Infinity;
+  }
+
   read(index) {
     const view = this.data;
     const dict = this.chunks.findLast((chunk) => chunk.start <= index);
@@ -102,6 +124,7 @@ export class Frames {
         crouched: Boolean(view.getUint8(offset + 5) & 16),
         walking: Boolean(view.getUint8(offset + 5) & 32),
         airborne: Boolean(view.getUint8(offset + 5) & 64),
+        reloading: Boolean(view.getUint8(offset + 5) & 128),
         money: view.getUint16(offset + 20, true),
         weapon: dict.weapons[view.getUint16(offset + 22, true)],
         primary: hasModelFields

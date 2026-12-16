@@ -1,4 +1,4 @@
-import { Animator, motionHistory } from './animation.js';
+import { Animator, itemName, motionHistory, viewAction } from './animation.js';
 import { livePlayer } from './players.js';
 import { local, localResources } from './local-buffers.js';
 import { dustShader } from './dust2-shader.js';
@@ -16,7 +16,7 @@ const agentShader = dustShader + `
 override jointCount: u32;
 
 fn skinMatrix(instance: u32, joints: vec4u, weights: vec4f) -> mat4x4f {
-  let start = (instance >> 6u) * jointCount;
+  let start = ((instance >> 6u) & 255u) * jointCount;
   let w = weights / dot(weights, vec4f(1));
   return palette[start + joints.x] * w.x + palette[start + joints.y] * w.y
        + palette[start + joints.z] * w.z + palette[start + joints.w] * w.w;
@@ -33,6 +33,16 @@ fn skinMatrix(instance: u32, joints: vec4u, weights: vec4f) -> mat4x4f {
   let world = skinning * vec4f(p, 1);
   let n = (skinning * vec4f(normal.xyz, 0)).xyz;
   let t = (skinning * vec4f(tangent.xyz, 0)).xyz;
+  if ((instance & 16384u) != 0u) {
+    let axes = transpose(scene.view);
+    let aspect = length(axes[1].xyz) / length(axes[0].xyz);
+    let basis = mat3x3f(axes[3].xyz, -normalize(axes[0].xyz), normalize(axes[1].xyz));
+    let q = world.xyz;
+    // Reserve a narrow depth interval for the arms, independent of walls.
+    let clip = vec4f(-q.y * 1.97 / aspect, q.z * 1.97, .001 * (q.x - .25), q.x);
+    return Vertex(clip, scene.camera.xyz + basis * q, uv, basis * n, vec4f(basis * t, tangent.w),
+                  vec2f(0), vec4f(1), 0, instance & 63u);
+  }
   // Project the iris around each bind-space eye center. Player meshes
   // don't use the static world's second UV pair for a lightmap.
   let center = select(eyes[0], eyes[1], p.y < 0.);
@@ -94,11 +104,17 @@ const attributes = ['float32x3', 'float32x2', 'snorm8x4', 'snorm8x4', 'uint8x4',
   }));
 
 export async function prepareAgents(device, format, scene, shadow, sampler, signal) {
-  const { upload, buffer, uniform, destroy } = localResources(device);
+  const { upload, buffer, uniform, texture, destroy } = localResources(device);
   try {
     const data = await (await local('players/scene', signal)).json();
-    if (data.version !== 1) throw Error('Incompatible player data.');
+    if (data.version !== 2) throw Error('Incompatible player data.');
     const { views, vertices, indices, poses } = await upload(data, 36, signal, 'players/');
+    function solid(r, g, b) {
+      const image = texture(1, 1, 'rgba8unorm');
+      device.queue.writeTexture({ texture: image }, new Uint8Array([r, g, b, 255]), {}, [1, 1]);
+      return image.createView();
+    }
+    const white = solid(255, 255, 255), flat = solid(128, 128, 200), black = solid(0, 0, 0);
     const animator = new Animator(data, poses);
     const module = device.createShaderModule({ code: agentShader });
     const eyes = data.materials.map((m) => uniform(m.eyes));
@@ -121,8 +137,8 @@ export async function prepareAgents(device, format, scene, shadow, sampler, sign
       const groups = data.materials.map((m, i) => device.createBindGroup({
         layout: pipeline.getBindGroupLayout(1),
         entries: entries({
-          1: views[m.color], 2: views[m.normal], 3: views[m.ao], 9: views[m.metal],
-          10: views[m.eyeColor] ?? views[m.color], 11: views[m.eyeMask] ?? views[m.ao], 12: eyes[i],
+          1: views[m.color] ?? white, 2: views[m.normal] ?? flat, 3: views[m.ao] ?? white, 9: views[m.metal] ?? black,
+          10: views[m.eyeColor] ?? white, 11: views[m.eyeMask] ?? black, 12: eyes[i],
         }),
       }));
       return { pipeline, groups };
@@ -136,7 +152,8 @@ export async function prepareAgents(device, format, scene, shadow, sampler, sign
     const rigs = new Map(data.models.map((m) => [m.side, m]));
     const tile = device.createSampler({ minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear' });
     const stride = animator.joints * 16;
-    const matrices = new Float32Array(64 * stride);
+    const capacity = 160;
+    const matrices = new Float32Array(capacity * stride);
     const palette = buffer(matrices.byteLength, GPUBufferUsage.STORAGE);
     const shadowGroup = device.createBindGroup({
       layout: silhouette.getBindGroupLayout(0),
@@ -159,20 +176,55 @@ export async function prepareAgents(device, format, scene, shadow, sampler, sign
       destroy,
       pose(map, { players, previous, time, timeline, pov, cut }) {
         const { elapsed, history } = motionHistory(timeline);
-        const visible = [];
+        const effects = timeline?.effects;
+        const visible = [], view = [], flares = [];
+        let slots = 0;
+        // Low six bits select a light probe. Bit 14 selects the POV projection.
+        function add(draws, p, firstPerson = false) {
+          const probe = map?.probeAt({ x: p.x, y: p.y, z: p.z + 32 }) ?? 0;
+          const instance = (firstPerson ? 16384 : 0) + slots++ * 64 + probe;
+          (firstPerson ? view : visible).push({ draws, instance, p });
+        }
         for (const p of players) {
           const rig = rigs.get(p.side);
-          if (!rig || !livePlayer(p) || p.id === pov || p.z > cut) continue;
+          if (!rig || !livePlayer(p) || p.z > cut || slots + 2 > capacity) continue;
           const last = previous.find((q) => q.id === p.id);
-          const slot = visible.length;
-          animator.pose(matrices, slot * stride, rig, p, last, elapsed, time, history);
-          // Pack the palette slot and light volume into firstInstance.
-          const instance = slot * 64 + (map?.probeAt({ x: p.x, y: p.y, z: p.z + 32 }) ?? 0);
-          visible.push({ rig, instance, p });
-          if (visible.length === 64) break;
+          const item = p.flags & 8 ? null : data.equipment[itemName(p)];
+          if (p.id === pov) {
+            if (!item) continue;
+            const action = viewAction(item, p, time, timeline);
+            const moving = last && Math.hypot(last.x - p.x, last.y - p.y) > 4 * elapsed;
+            const at = animator.view(matrices, slots * stride, rig, item, action, time, moving);
+            if (action.shot < .065) flares.push({ at, age: action.shot, view: true });
+            add(rig.arms, p, true);
+            add(item.draws, p, true);
+            continue;
+          }
+          const shot = item?.fire ? effects?.shotAges.get(p.id) : undefined;
+          animator.pose(matrices, slots * stride, rig, p, last, elapsed, time, history, effects);
+          add(rig.draws, p);
+          if (item) {
+            const at = animator.held(matrices, slots * stride, rig, item);
+            if (shot < .065) flares.push({ at, age: shot });
+            add(item.draws, p);
+          }
         }
-        if (visible.length) device.queue.writeBuffer(palette, 0, matrices, 0, visible.length * stride);
-        return visible;
+        function prop(key, [x, y, z], yaw) {
+          const item = data.equipment[key];
+          if (!item || z > cut || slots >= capacity) return;
+          const c = Math.cos(yaw), s = Math.sin(yaw);
+          const transform = [c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, x, y, z, 1];
+          for (let i = 0; i < item.parents.length; i++) matrices.set(transform, slots * stride + i * 16);
+          add(item.draws, { x, y, z });
+        }
+        if (effects?.bomb) prop('c4', effects.bomb.position, 0);
+        else if (effects?.dropped) prop('c4', effects.dropped, 0);
+        for (const flight of effects?.flights ?? []) {
+          const key = { smoke: 'smokegrenade', he: 'hegrenade' }[flight.kind] ?? flight.kind;
+          prop(key, flight.head.slice(1), time * 9);
+        }
+        if (slots) device.queue.writeBuffer(palette, 0, matrices, 0, slots * stride);
+        return { visible, view, flares };
       },
       draw(pass, map, visible, depthOnly = false) {
         const { pipeline, groups } = map ? baked : simple;
@@ -180,8 +232,8 @@ export async function prepareAgents(device, format, scene, shadow, sampler, sign
         pass.setBindGroup(0, depthOnly ? shadowGroup : bindWorld(pipeline, map));
         pass.setVertexBuffer(0, vertices);
         pass.setIndexBuffer(indices, 'uint32');
-        for (const { rig, instance } of visible) {
-          for (const draw of rig.draws) {
+        for (const { draws, instance } of visible) {
+          for (const draw of draws) {
             if (!depthOnly) pass.setBindGroup(1, groups[draw.material]);
             pass.drawIndexed(draw.count, 1, draw.first, 0, instance);
           }

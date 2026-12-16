@@ -40,7 +40,9 @@ Drag to orbit, Shift-drag to pan and scroll to zoom. On touchscreens, pan with t
 
 In a replay, choose **3D** beside **Radar** when the map has geometry. Choose a name on the map or a POV in the camera menu to follow a player through playback and seeking. Orbit labels show live positions even behind walls. POV uses the recorded yaw and pitch and estimates eye height from crouch state. A player who dies stays selected so you can seek back.
 
-The viewer uses WebGPU with a WebGL 2 fallback. It renders the same simplified Awpy visibility mesh used for plant support, with custom lighting, shadows and animated figures. The mesh omits visual details and the view does not simulate smoke, flashes, moving doors or the game's exact poses and field of view. Use it to explore positions and routes. It cannot establish exactly what was visible in CS2. Switching cameras has no effect on statistics.
+The viewer uses WebGPU with a WebGL 2 fallback. It renders the same simplified Awpy visibility mesh used for plant support, with custom lighting, shadows and animated figures. WebGPU draws approximate smoke, flames, bursts and a pulsing light at the planted bomb. These effects use recorded lifetimes, positions and fire cells. In first person, **Flash fade** uses the selected player's recorded blind durations. It starts off if your system requests reduced motion. WebGL 2 supports the fade and lightweight figures only.
+
+The geometry omits visual details such as moving doors. Smoke uses layered particles and can extend through walls. The viewer cannot establish exactly what was visible in CS2. Switching cameras and rendering effects has no impact on statistics.
 
 `make build` runs `scripts/check-map-viewer.mjs` against the packaged meshes. For a browser check, open Dust II, lower the height, enter free flight, switch to another map, then open a local demo and check POV while scrubbing the timeline.
 
@@ -60,13 +62,15 @@ The loopback server reads the installed packages with [ValveResourceFormat](http
 
 The renderer reads the static world, material textures up to 1024 pixels per side, the HDR sky, full-resolution baked lightmaps, directional irradiance, sun shadows and light probes. It targets Dust II lighting format 8.2. Material blending, probe selection, reflections, exposure and tone mapping are approximations. Moving objects and effects can differ from CS2. Picking and statistics still use Awpy geometry.
 
-### Local player models and animations
+### Local players, equipment and animations
 
-Open a demo on the [local CS2 server](http://127.0.0.1:4184/) and choose **3D**. With WebGPU and BC compression, **CS2 players** turns on automatically when the models finish loading. Click a name, then check **Third person** to follow that player from behind. The camera returns to first person when a wall leaves too little room. Uncheck **CS2 players** to compare with the lightweight figures.
+Open a demo on the [local CS2 server](http://127.0.0.1:4184/) and choose **3D**. With WebGPU and BC compression, **CS2 players** turns on automatically when the models finish loading. Click a name to see the player's arms and active item. Check **Third person** to follow that player from behind. The camera returns to first person when a wall leaves too little room. Uncheck **CS2 players** to compare with the lightweight figures.
 
-Player models work on all supported 3D replay maps, including in **Geometry** mode. The server reads the two third-person rigs, materials and world animation clips on demand (about 35 MiB). Dust II supplies baked lighting for the players when **Local CS2** is active. Other maps use the viewer's simulated sunlight.
+Player models work on all supported 3D replay maps, including in **Geometry** mode. The first 3D replay request loads about 181 MiB of additional data from the local installation, including both team rigs, first-person gloves and sleeves, equipment models, textures and animation clips. Dust II supplies baked lighting for the players when **Local CS2** is active. Other maps use the viewer's simulated sunlight.
 
-Awpy's frames omit individual agent skins and the game's exact animation state. The viewer uses Phoenix for T and SAS for CT. Movement, stance, equipment and view angles drive the estimated poses. The renderer samples clips at demo time and blends transitions using recent ticks from the same round. Held items, first-person arms, ragdolls and procedural cloth are omitted. These poses are for replay visualization and do not affect visibility statistics.
+The viewer uses Phoenix for T and SAS for CT, with stock equipment finishes. It samples the installed clips at demo time. Movement, stance and view angles drive third-person poses. Item switches, shot events, reload flags, observed grenade flights and plant events drive first-person animations. The renderer attaches the equipment to the player, follows airborne utility and places the bomb at the recorded plant position. A dropped bomb stays at the recorded drop position until the next pickup.
+
+Awpy's frames omit the full animation graph and individual cosmetics. Some items share clips. Sway, firing effects, transitions, throw timing and missing plant starts are estimated. Ragdolls, interactive smoke, scope views and exact client camera settings are omitted. Older replay data may lack reload, thrower or flash information.
 
 ## GitHub Pages
 

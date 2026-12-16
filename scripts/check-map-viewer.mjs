@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { Frames } from '../site/replay.js';
 import { Figures } from '../site/map3d/players.js';
-import { motion, motionHistory } from '../site/map3d/animation.js';
+import { particles } from '../site/map3d/particles.js';
+import { itemName, motion, motionHistory, viewAction } from '../site/map3d/animation.js';
 import {
   chaseView, decodeMesh, mapBounds, overview, pickSurface, playerView, project, projection, radians,
 } from '../site/map3d/scene.js';
@@ -56,30 +57,75 @@ header.setUint32(4, 2, true);
 assert.throws(() => decodeMesh(geometry));
 
 // The new frame layout stores centidegrees. Existing 36-byte rows store degrees.
-function sample(rowBytes) {
+function sample(rowBytes, all = false) {
   const dict = new TextEncoder().encode(JSON.stringify({
-    rowBytes, players: [{ name: 'test', id: '42' }], weapons: [''],
+    rowBytes, players: [{ name: 'test', id: '42' }], weapons: all ? ['glock'] : [''],
   }));
-  const buffer = new ArrayBuffer(8 + dict.length + 6 + rowBytes);
+  const bytes = (6 + rowBytes) * (all ? 2 : 1);
+  const buffer = new ArrayBuffer(8 + dict.length + bytes);
   const view = new DataView(buffer);
   view.setUint32(0, dict.length, true);
-  view.setUint32(4, rowBytes + 6, true);
+  view.setUint32(4, bytes, true);
   new Uint8Array(buffer, 8).set(dict);
   const start = 8 + dict.length + 6;
   view.setUint16(start - 2, 1, true);
   view.setUint8(start + 2, 3);
   view.setUint8(start + 3, 100);
-  view.setUint8(start + 5, rowBytes === 38 ? 16 | 32 | 64 : 0);
+  view.setUint8(start + 5, rowBytes === 38 ? 16 | 32 | 64 | 128 : 0);
   view.setInt16(start + 18, rowBytes === 38 ? -8975 : -90, true);
   if (rowBytes === 38) view.setInt16(start + 36, -1375, true);
-  return new Frames(buffer).read(0)[0];
+  if (!all) return new Frames(buffer).read(0)[0];
+  const next = start + rowBytes + 6;
+  view.setInt32(next - 6, 101, true);
+  view.setUint16(next - 2, 1, true);
+  view.setUint8(next + 3, 100);
+  view.setUint8(start + 5, 0);
+  view.setUint8(next + 5, 128);
+  return new Frames(buffer);
 }
+const sequence = sample(38, true);
+assert.equal(sequence.actionStart(1, 0, sequence.read(1)[0], 128), 101);
+assert.equal(sequence.actionStart(1, 1, sequence.read(1)[0], 128), -Infinity);
 const old = playerView(sample(36));
 assert.equal(old.pitch, 0);
 assert.equal(old.yaw, -Math.PI / 2);
 assert.deepEqual(old.target, [0, 0, 64]);
 const player = sample(38);
-assert.ok(player.walking && player.airborne && player.crouched);
+assert.ok(player.walking && player.airborne && player.crouched && player.reloading);
+assert.ok(!sample(36).reloading);
+assert.equal(itemName({ weapon: 'knife', side: 2 }), 'knife_default_t');
+assert.equal(itemName({ weapon: 'knife_widowmaker' }), 'knife_talon');
+assert.equal(itemName({ weapon: 'glock' }), 'glock18');
+const equipment = {
+  idle: { duration: 0 }, draw: { duration: 1 }, fire: { duration: .5 }, reload: { duration: 2 },
+};
+const timeline = {
+  frames: { ticks: [112], actionStart: () => 96 }, index: 0, rate: 64,
+  effects: { shotAges: new Map() },
+};
+const action = (reloading = false) => viewAction(equipment, { id: '7', reloading }, 2, timeline);
+assert.equal(action().clip, equipment.draw);
+timeline.effects.shotAges.set('7', .1);
+assert.deepEqual(action(), { clip: equipment.fire, phase: .2, shot: .1 });
+assert.deepEqual(action(true), { clip: equipment.reload, phase: .125 });
+timeline.effects.shotAges.set('7', .3);
+assert.equal(action().clip, equipment.draw, 'A previous item shot cannot interrupt a draw');
+
+const scene = new Float32Array(44);
+scene[35] = 500;
+scene[42] = 65;
+const smoke = { kind: 'smoke', center: [0, 0, 0], age: 1, remaining: 3 };
+const fx = { areas: [smoke], bursts: [] };
+assert.equal(particles(scene, fx)[0].data[4], 7, 'A camera inside smoke receives full-screen fog');
+scene[40] = 400;
+const outside = particles(scene, fx);
+assert.ok(outside.length > 1 && outside.every((p) => p.data[4] === 0));
+scene[35] = -1;
+assert.deepEqual(particles(scene, fx), []);
+scene[35] = 500;
+assert.deepEqual(particles(scene, fx), outside);
+fx.areas = [{ ...smoke, kind: 'fire', cells: [[4, 6, 0], [0, 1, 2]] }];
+assert.equal(particles(scene, fx).filter((p) => p.data[4] === 1).length, 2);
 assert.ok(!sample(36).walking && !sample(36).airborne);
 const standing = { ...player, yaw: 0, flags: 0, crouched: false, airborne: false, walking: false };
 const stance = (changes, dt = 1 / 64) => motion({ ...standing, ...changes }, standing, dt);

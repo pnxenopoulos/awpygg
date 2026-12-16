@@ -93,7 +93,7 @@ console.log('Dust II checked', total / 3, 'triangles,', lit, 'lightmapped vertic
 assert.equal((await get('/__cs2/players/scene', { Origin: 'https://example.org' })).status, 403);
 assert.equal((await get('/__cs2/players/blocks/-1')).status, 404);
 const agents = await (await get('/__cs2/players/scene')).json();
-assert.equal(agents.version, 1);
+assert.equal(agents.version, 2);
 assert.deepEqual(agents.models.map((m) => m.side), [2, 3]);
 const blocks = [];
 for (const [i, size] of agents.sizes.entries()) {
@@ -115,15 +115,13 @@ for (const clip of Object.values(agents.clips)) {
   assert.ok(clip.frames >= 1 && clip.duration > 0 && clip.start >= 0);
   assert.ok(clip.start + clip.frames * agents.trackCount * 8 <= poses.length);
 }
-for (const rig of agents.models) {
-  assert.equal(rig.parents.length * 16, rig.inverse.length);
-  for (const [i, parent] of rig.parents.entries()) {
-    assert.ok(parent >= -1 && parent < i);
-    assert.ok(rig.track[i] >= -1 && rig.track[i] < agents.trackCount);
-  }
-  for (const draw of rig.draws) {
+function checkMesh(rig, draws) {
+  assert.ok(draws.length);
+  for (const draw of draws) {
     const mat = agents.materials[draw.material];
-    for (const id of [mat.color, mat.normal, mat.ao, mat.metal]) assert.ok(agents.textures[id]);
+    assert.ok(mat);
+    for (const id of [mat.color, mat.normal, mat.ao, mat.metal])
+      assert.ok(id === -1 || agents.textures[id]);
     for (let n = draw.first; n < draw.first + draw.count; n++) {
       const i = faces.readUInt32LE(n * 4) * 36;
       let sum = 0;
@@ -134,10 +132,48 @@ for (const rig of agents.models) {
       assert.ok(Math.abs(sum - 255) <= 2);
     }
   }
+}
+const items = Object.values(agents.equipment);
+assert.ok(agents.equipment.ak47.reload && agents.equipment.glock18.fire);
+assert.ok(agents.equipment.c4.plant && agents.equipment.smokegrenade.toss);
+let clips = 0;
+for (const item of items) {
+  assert.ok(item.idle && item.draw);
+  assert.ok(item.parents.length <= animator.joints);
+  checkMesh(item, item.draws);
+  for (const clip of [item.idle, item.draw, item.fire, item.plant, item.toss, item.reload].filter(Boolean)) {
+    clips++;
+    assert.ok(clip.start + clip.frames * clip.count * 8 <= poses.length);
+    assert.ok(clip.frames === 1 || clip.duration > 0);
+    assert.equal(item.parents.length, clip.track.length);
+    assert.ok(clip.track.every((i) => i < clip.count));
+    for (const rig of agents.models) {
+      const out = new Float32Array(animator.joints * 32);
+      const pose = (phase) => animator.view(out, 0, rig, item, { clip, phase }, 3, false);
+      assert.ok(pose(.32).every(Number.isFinite));
+      const first = out.slice();
+      pose(.77);
+      assert.ok(out.every(Number.isFinite));
+      pose(.32);
+      assert.deepEqual(out, first);
+    }
+  }
+}
+console.log('Checked', items.length, 'equipment meshes and', clips, 'first-person clips.');
+for (const rig of agents.models) {
+  assert.equal(rig.parents.length * 16, rig.inverse.length);
+  for (const [i, parent] of rig.parents.entries()) {
+    assert.ok(parent >= -1 && parent < i);
+    assert.ok(rig.track[i] >= -1 && rig.track[i] < agents.trackCount);
+  }
+  checkMesh(rig, rig.draws);
+  checkMesh(rig, rig.arms);
+  assert.ok(rig.socket >= 0);
+  assert.equal(rig.viewTrack.length, rig.parents.length);
   const p = { id: '9', hp: 100, side: rig.side, x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
-  const sample = (time, state) => {
+  const sample = (time, state, effects) => {
     const out = new Float32Array(animator.joints * 16);
-    animator.pose(out, 0, rig, { ...p, ...state }, p, 1 / 64, time);
+    animator.pose(out, 0, rig, { ...p, ...state }, p, 1 / 64, time, [], effects);
     assert.ok(out.every(Number.isFinite));
     return out;
   };
@@ -145,6 +181,15 @@ for (const rig of agents.models) {
   const idle = sample(3, {});
   assert.ok(animator.world[head] > 57 && animator.world[head] < 72);
   assert.notDeepEqual(idle, sample(4, {}));
+  const effects = { shotAges: new Map([[p.id, .04]]) };
+  assert.notDeepEqual(idle, sample(3, { weapon: 'ak47' }, effects));
+  const prop = new Float32Array(animator.joints * 16);
+  assert.ok(animator.held(prop, 0, rig, agents.equipment.ak47).every(Number.isFinite));
+  assert.ok(prop.every(Number.isFinite));
+  const hold = sample(3, { weapon: 'c4' });
+  const planting = { id: p.id, progress: .6 };
+  assert.notDeepEqual(hold, sample(3, { weapon: 'c4' }, { ...effects, planting }));
+  assert.deepEqual(hold, sample(3, { weapon: 'c4' }));
   sample(3, { crouched: true });
   assert.ok(animator.world[head] > 39 && animator.world[head] < 54);
   const run = sample(3, { x: 3 });

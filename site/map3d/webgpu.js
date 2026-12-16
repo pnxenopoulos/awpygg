@@ -1,3 +1,5 @@
+import { prepareParticles } from './particles.js';
+
 // Static geometry stays indexed on the GPU. The sun depth map is reusable
 // until the cut changes or animated players cast new shadows.
 const shader = `
@@ -82,6 +84,7 @@ export async function webgpu(canvas, adapter, lost) {
   const sampler = device.createSampler({ compare: 'less-equal', minFilter: 'linear', magFilter: 'linear' });
   const buffer = (size, usage) => device.createBuffer({ size, usage: usage | GPUBufferUsage.COPY_DST });
   const uniforms = buffer(176, GPUBufferUsage.UNIFORM);
+  const drawParticles = await prepareParticles(device, format, uniforms);
   function bindings(pipeline) {
     const resources = [{ buffer: uniforms }];
     if (pipeline !== sun) resources.push(shadow, sampler);
@@ -148,14 +151,15 @@ export async function webgpu(canvas, adapter, lost) {
       count = mesh.indices.length;
       previousCut = undefined;
     },
-    draw(scene, actors, replay) {
+    draw(scene, actors, replay, effects, time) {
       if (color?.width !== canvas.width || color.height !== canvas.height) {
         color?.destroy();
         depth?.destroy();
         color = target(format);
         depth = target(depthFormat);
       }
-      const models = replay && agents ? agents.pose(detailed, replay) : [];
+      const posed = replay && agents ? agents.pose(detailed, replay) : null;
+      const models = posed?.visible ?? [];
       const animated = models.length > 0;
       const lightView = detailed?.playerShadows(models);
       device.queue.writeBuffer(uniforms, 0, scene);
@@ -196,6 +200,8 @@ export async function webgpu(canvas, adapter, lost) {
         pass.setVertexBuffer(0, players);
         pass.draw(actors.length / 4);
       }
+      if (effects) drawParticles(pass, scene, effects, posed?.flares, time);
+      if (posed?.view.length) agents.draw(pass, detailed, posed.view);
       pass.end();
       device.queue.submit([encoder.finish()]);
       // Keep replay seeking responsive when a detailed frame is expensive.

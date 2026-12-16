@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use awpy::{Entity, FieldValue, Parser, PlayerEvent, Serializer, Shot, WeaponSlot};
+use awpy::{
+    Entity, FieldValue, Parser, PlayerEvent, Serializer, WeaponSlot, datasets::EventDatasets,
+};
 use serde::Serialize;
 
 type Point = [i32; 3];
@@ -12,11 +14,23 @@ pub struct Effects {
     areas: Vec<Area>,
     bursts: Vec<Burst>,
     shots: BTreeMap<String, Vec<i32>>,
+    blinds: Vec<(i32, String, f32)>,
+    blasts: Vec<i32>,
+    bomb_actions: Vec<BombAction>,
+}
+
+#[derive(Serialize)]
+struct BombAction {
+    tick: i32,
+    kind: String,
+    actor: Option<String>,
+    position: Option<Point>,
 }
 
 #[derive(Serialize)]
 struct Flight {
     kind: String,
+    thrower: Option<String>,
     start: i32,
     end: i32,
     // Tick and world XYZ. Awpy emits the first sample and each observed change.
@@ -159,7 +173,7 @@ fn planted_position(ctx: &awpy::Context) -> Option<Point> {
 
 pub fn collect(
     parser: &Parser,
-    shots: &[Shot],
+    events: &EventDatasets,
     scoreboard: &mut super::scoreboard::Scoreboard,
     observations: &mut super::postplant::Observations,
 ) -> awpy::Result<Effects> {
@@ -288,6 +302,10 @@ pub fn collect(
             .entry((g.entity_id, g.entity_serial, g.start_tick))
             .or_insert_with(|| Flight {
                 kind: g.grenade_type,
+                thrower: g
+                    .thrower_name
+                    .as_ref()
+                    .map(|name| super::identity(g.thrower_steamid, name)),
                 start: g.start_tick,
                 end: g.end_tick,
                 points: Vec::new(),
@@ -326,7 +344,7 @@ pub fn collect(
         .map(|w| w.name)
         .collect();
     let mut shot_ticks: BTreeMap<String, Vec<i32>> = BTreeMap::new();
-    for shot in shots {
+    for shot in &events.shots {
         let weapon = shot
             .weapon
             .trim_start_matches("weapon_")
@@ -341,7 +359,33 @@ pub fn collect(
                 .push(shot.tick);
         }
     }
+    let blinds = events
+        .blinds
+        .iter()
+        .filter_map(|b| {
+            let id = super::identity(b.victim_steamid, b.victim_name.as_ref()?);
+            (b.duration.is_finite() && b.duration > 0.).then_some((b.tick, id, b.duration))
+        })
+        .collect();
+    let mut blasts: Vec<_> = observations.blasts.iter().copied().collect();
+    blasts.sort_unstable();
+    let bomb_actions = events
+        .bomb
+        .iter()
+        .map(|e| BombAction {
+            tick: e.tick,
+            kind: e.event.clone(),
+            actor: e.name.as_ref().map(|name| super::identity(e.steamid, name)),
+            position: match (e.x, e.y, e.z) {
+                (Some(x), Some(y), Some(z)) => Some(coordinates(x, y, z)),
+                _ => None,
+            },
+        })
+        .collect();
     Ok(Effects {
+        bomb_actions,
+        blinds,
+        blasts,
         plant_positions,
         flights,
         areas,

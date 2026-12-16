@@ -91,7 +91,7 @@ impl Demo {
         let mut observations = postplant::Observations::new(inputs.rounds(), &data.bomb);
         let mut scoreboard = scoreboard::Scoreboard::new(inputs.rounds());
         report_progress("utility", 0);
-        let effects = effects::collect(&parser, &data.shots, &mut scoreboard, &mut observations)
+        let effects = effects::collect(&parser, data, &mut scoreboard, &mut observations)
             .map_err(|e| e.to_string())?;
         let bounded = postplant::bound_rounds(inputs.rounds(), &data.bomb, &observations.blasts);
         let rounds = bounded.as_slice();
@@ -405,7 +405,8 @@ impl Extend<PlayerState> for Chunk {
                     | (u8::from(s.is_defusing) << 3)
                     | (u8::from(s.is_crouched) << 4)
                     | (u8::from(s.is_walking) << 5)
-                    | (u8::from(s.is_jumping) << 6),
+                    | (u8::from(s.is_jumping) << 6)
+                    | (u8::from(s.is_reloading == Some(true)) << 7),
             );
             // Retain the snapshot precision for the model's 3D bomb distances.
             for axis in [s.x, s.y, s.z] {
@@ -476,6 +477,7 @@ mod tests {
                     is_crouched: true,
                     is_walking: true,
                     is_jumping: true,
+                    is_reloading: Some(true),
                     ..PlayerState::default()
                 }]);
             }
@@ -499,7 +501,7 @@ mod tests {
             assert_eq!(&row[..4], &(i as i32).to_le_bytes());
             assert_eq!(&row[4..6], &3_u16.to_le_bytes());
             for (slot, player) in row[6..].chunks_exact(38).enumerate() {
-                assert_eq!(player[5] & 112, 112);
+                assert_eq!(player[5] & 240, 240);
                 assert_eq!(&player[18..20], &(-8975_i16).to_le_bytes());
                 assert_eq!(&player[36..38], &(-1375_i16).to_le_bytes());
                 assert_eq!(&player[..2], &(slot as u16).to_le_bytes());

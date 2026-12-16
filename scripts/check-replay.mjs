@@ -454,6 +454,36 @@ assert.deepEqual(
 const shooter = '76561197973140692';
 assert.ok(!effects.at(19522).firing.has(shooter));
 assert.ok(effects.at(19523).firing.has(shooter));
+assert.equal(effects.at(19524).shotAges.get(shooter), 1 / meta.rate);
+const recorded = new RoundEffects({
+  blinds: [[102, '1', 2.5], [108, '2', .25]],
+  blasts: [400],
+  bomb_actions: [
+    { tick: 90, kind: 'drop', position: [6, 5, 4] },
+    { tick: 100, kind: 'pickup' },
+    { tick: 110, kind: 'start_plant', actor: '1' },
+    { tick: 120, kind: 'interrupt_plant' },
+    { tick: 140, kind: 'start_plant', actor: '2' },
+    { tick: 340, kind: 'finish_plant' },
+  ],
+}, {
+  start: 80, end_tick: 400,
+  events: [{ tick: 340, kind: 'finish_plant', actor_id: '2', x: 1, y: 2, z: 3 }],
+}, 64);
+assert.deepEqual(recorded.at(95).dropped, [6, 5, 4]);
+assert.equal(recorded.at(100).dropped, null);
+assert.equal(recorded.at(101).flashes.size, 0);
+assert.equal(recorded.at(115).flashes.size, 2);
+assert.equal(recorded.at(115).planting.id, '1');
+assert.equal(recorded.at(124).planting, undefined);
+assert.equal(recorded.at(124).flashes.size, 1);
+assert.deepEqual(recorded.at(240).planting, { id: '2', progress: .5 });
+assert.equal(recorded.at(262).flashes.size, 0);
+assert.deepEqual(recorded.at(399).bomb.position, [1, 2, 3]);
+assert.deepEqual(recorded.at(400).bursts, [{ kind: 'bomb', at: [1, 2, 3], progress: 0 }]);
+assert.equal(recorded.at(400).bomb, undefined);
+assert.equal(recorded.at(115).flashes.get('1'), 1);
+
 assert.ok(!effects.at(19522).firing.has(shooter));
 // A scored tick appears once, even if a kill has multiple credit recipients.
 assert.ok(table.swings.length > 10);

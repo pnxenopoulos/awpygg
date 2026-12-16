@@ -16,6 +16,7 @@ const dustViews = {
 
 const template = `
   <div class="scene-viewport">
+    <div class="scene-flash" aria-hidden="true"></div>
     <div class="scene-markers"></div>
     <div class="scene-tools">
       <select aria-label="3D camera">
@@ -57,6 +58,7 @@ const template = `
   </div>
   <div class="scene-footer">
     <span></span>
+    <label class="scene-fade" hidden><input type="checkbox" /> Flash fade</label>
     <label class="scene-chase" hidden><input type="checkbox" /> Third person</label>
     <label class="scene-players" hidden><input type="checkbox" /><span></span></label>
     <small></small>
@@ -85,6 +87,10 @@ export class MapViewer {
     this.north = get('.scene-north svg');
     this.message = get('.scene-message');
     this.help = get('.scene-footer span');
+    this.flash = get('.scene-flash');
+    this.fade = get('.scene-fade input');
+    this.fade.checked = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.fade.onchange = () => this.redraw();
     this.chase = get('.scene-chase input');
     this.chase.onchange = () => {
       this.updateHelp();
@@ -242,7 +248,8 @@ export class MapViewer {
     this.playerLabel.hidden = true;
     this.playerToggle.checked = false;
     this.chase.checked = false;
-    this.chase.parentElement.hidden = true;
+    this.chase.parentElement.hidden = this.fade.parentElement.hidden = true;
+    this.flash.style.opacity = '0';
   }
 
   async loadPlayers() {
@@ -357,8 +364,9 @@ export class MapViewer {
     const figures = this.playerToggle.checked ? 'Estimated poses' : 'Simplified players';
     this.chase.parentElement.hidden = mode !== 'pov' || !this.playerToggle.checked;
     const follow = this.playerToggle.checked && this.chase.checked;
+    this.fade.parentElement.hidden = mode !== 'pov' || follow;
     this.help.textContent = mode === 'pov'
-      ? follow ? 'Estimated poses · POV near walls' : 'Approximate POV · ' + figures + ' · No smoke or flashes'
+      ? follow ? 'Estimated poses · POV near walls' : 'Approximate POV · ' + figures
       : mode === 'fly'
         ? 'Drag to look · WASD to fly · Q/E down/up · Shift for speed'
         : 'Drag to orbit · Shift-drag or two fingers to pan · Scroll or pinch to zoom · Double-click a floor to fly';
@@ -448,6 +456,7 @@ export class MapViewer {
 
       const pov = this.controls.mode === 'pov';
       const player = pov && this.players.find((p) => 'pov:' + p.id === this.camera.value);
+      this.flash.style.opacity = '0';
       if (pov && (!player || !livePlayer(player))) {
         this.status('No live position for this player at this tick.');
         return;
@@ -464,9 +473,13 @@ export class MapViewer {
       if (this.controls.mode === 'orbit') this.drawLabels(view, w, h);
       const { players, previous, time, timeline } = this;
       const cut = this.scene[35];
-      if (this.playerToggle.checked)
-        this.renderer.draw(this.scene, [], { players, previous, time, timeline, pov: chase ? null : player?.id, cut });
-      else this.renderer.draw(this.scene, this.figures.build(players, previous, time, player?.id, cut));
+      const effects = timeline?.effects;
+      const id = chase ? null : player?.id;
+      if (id && this.fade.checked && !this.fade.parentElement.hidden)
+        this.flash.style.opacity = String(.84 * (effects?.flashes.get(id) ?? 0));
+      const replay = this.playerToggle.checked ? { players, previous, time, timeline, pov: id, cut } : null;
+      const figures = replay ? [] : this.figures.build(players, previous, time, player?.id, cut);
+      this.renderer.draw(this.scene, figures, replay, effects, time);
     });
   }
 }
