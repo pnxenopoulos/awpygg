@@ -46,7 +46,7 @@ Free flight starts above the map. Drag to look around, move with WASD, use Q/E t
 
 In **Radar**, click a row in **Players** or a player marker to open that player's stats. Choose **3D** beside **Radar** to explore maps with geometry.
 
-In **3D**, click a player in the list or on the upper-right minimap to follow them. Use the arrow icon beside **Radar** to enter **Free flight** and click it again to return to the last player you followed. A white ring marks the current POV. The minimap follows that player's floor and dims players on other levels. POV uses the recorded yaw and pitch and estimates eye height from crouch state. A player who dies stays selected so you can seek back.
+In **3D**, click a player in the list or on the upper-right minimap to follow them. In **Free flight**, you can also click a player's name in the scene. Names appear in team colors for living players, even through walls. Use the arrow icon beside **Radar** to enter free flight and click it again to return to the last player you followed. A white ring marks the current POV. The minimap follows that player's floor and dims players on other levels. POV uses the recorded yaw and pitch and estimates eye height from crouch state. A player who dies stays selected so you can seek back.
 
 First person shows a small lime crosshair until the scope takes over. In both first and third person, the lower left shows the live player's HP, armor, helmet and inventory. The active item is highlighted in gold. The HUD and player list show **magazine / reserve** for the active item when recorded. The reserve uses the demo's own units, which can be spare magazines. Older replay files show only the equipment they recorded.
 

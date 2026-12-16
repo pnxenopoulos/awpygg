@@ -1,7 +1,8 @@
 import {
-  basis, chaseView, decodeMesh, mapBounds, offset, pickSurface, playerView, projection, radians, sceneUniforms,
+  basis, chaseView, decodeMesh, mapBounds, offset, pickSurface, playerView, project, projection, radians, sceneUniforms,
 } from './scene.js';
 import { normalFov } from '../fov.js';
+import { placeLabel } from '../map-labels.js';
 import { CameraControls } from './controls.js';
 import { Figures, livePlayer } from './players.js';
 import { PlayerHud } from './player-hud.js';
@@ -25,6 +26,7 @@ const template = `
       </svg>
     </span>
     <div class="scene-flash" aria-hidden="true"></div>
+    <div class="scene-markers" role="group" aria-label="Players in free flight" hidden></div>
     <div class="scene-hud" hidden></div>
     <div class="scene-minimap" role="group" aria-label="Player minimap" hidden>
       <div class="mini-field"></div>
@@ -65,6 +67,7 @@ const template = `
 export class MapViewer {
   figures = new Figures();
   players = [];
+  tags = new Map();
   followed = null;
   lastFollowed = null;
 
@@ -74,6 +77,8 @@ export class MapViewer {
     root.innerHTML = template;
     const get = (selector) => root.querySelector(selector);
     this.viewport = get('.scene-viewport');
+    this.markers = get('.scene-markers');
+    this.actions = get('.scene-actions');
     this.onCameraChange = onCameraChange;
     this.places = get('.scene-places');
     if (replay) this.places.remove();
@@ -136,6 +141,8 @@ export class MapViewer {
     this.root.classList.add('scene-loading');
     this.bounds = this.mesh = null;
     this.followed = this.lastFollowed = null;
+    this.markers.replaceChildren();
+    this.tags.clear();
     this.info.textContent = this.help.textContent = '';
     this.status(text);
     this.setFrame([]);
@@ -342,6 +349,8 @@ export class MapViewer {
     this.followed = id;
     if (id) this.lastFollowed = id;
     this.controls.switchTo(id ? 'pov' : 'fly');
+    // Wait for the next free-flight frame before showing projected names.
+    this.markers.hidden = true;
     this.places.value = '';
     this.cut.parentElement.hidden = !!id;
     for (const button of this.zoomButtons) button.hidden = !!id;
@@ -376,6 +385,55 @@ export class MapViewer {
     }
     this.minimap?.update(players, this.followed, timeline);
     this.redraw();
+  }
+
+  drawLabels(view, w, h, cut) {
+    if (this.markers.hidden) this.markers.hidden = false;
+    const points = [];
+    for (const p of this.players) {
+      if (!livePlayer(p) || p.z > cut) continue;
+      const point = project(view, { x: p.x, y: p.y, z: p.z + (p.crouched ? 54 : 72) });
+      if (!point) continue;
+      let button = this.tags.get(p.id);
+      if (!button) {
+        button = document.createElement('button');
+        button.type = 'button';
+        button.append(document.createElement('span'));
+        button.onclick = () => this.follow(p.id);
+        this.markers.append(button);
+        this.tags.set(p.id, button);
+      }
+      const name = button.firstElementChild;
+      if (name.textContent !== p.name) {
+        name.textContent = p.name;
+        button.title = 'Follow ' + p.name;
+      }
+      button.classList.toggle('ct', p.side === 3);
+      points.push({ button, name, x: point[0] * w, y: point[1] * h });
+    }
+    for (const [id, button] of this.tags) {
+      if (points.some((p) => p.button === button)) continue;
+      button.remove();
+      this.tags.delete(id);
+    }
+    // Reserve the controls and minimap before spreading out clustered names.
+    const occupied = points.map(({ x, y }) => ({ x: x - 6, y: y - 6, w: 12, h: 12 }));
+    for (const node of [this.minimap.root, this.actions]) {
+      if (!node.hidden) occupied.push({
+        x: node.offsetLeft, y: node.offsetTop, w: node.offsetWidth, h: node.offsetHeight,
+      });
+    }
+    const widths = points.map(({ name }) => name.offsetWidth);
+    points.forEach(({ x, y, button, name }, i) => {
+      const box = placeLabel(x, y, widths[i], 20, occupied, w, h);
+      occupied.push(box);
+      const dx = box.x - x, dy = box.y - y;
+      button.style.left = x + 'px';
+      button.style.top = y + 'px';
+      name.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+      button.style.setProperty('--length', Math.hypot(dx + box.w / 2, dy + 10) + 'px');
+      button.style.setProperty('--angle', Math.atan2(dy + 10, dx + box.w / 2) + 'rad');
+    });
   }
 
   redraw() {
@@ -424,6 +482,7 @@ export class MapViewer {
       this.scene.set([...eye, Number(!camera.distance)], 40);
       this.scene[35] = pov || this.cut.value === this.cut.max ? 1e9 : Number(this.cut.value);
       const cut = this.scene[35];
+      if (this.replay && !pov) this.drawLabels(view, w, h, cut);
       const id = chase ? null : player?.id;
       if (id && this.fade.checked && !this.fade.parentElement.hidden)
         this.flash.style.opacity = String(.84 * (effects?.flashes.get(id) ?? 0));
