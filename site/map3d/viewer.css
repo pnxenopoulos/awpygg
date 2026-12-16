@@ -17,10 +17,6 @@
 .map-explorer h1 {
   font: 700 clamp(2rem, 4vw, 2.8rem)/1 var(--display);
 }
-.map-explorer > p {
-  color: var(--muted);
-  font-size: .94rem;
-}
 #map,
 .scene select {
   min-width: 0;
@@ -204,6 +200,11 @@
   pointer-events: none;
   background: #efede4;
   opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene-flash {
+    display: none;
+  }
 }
 .mini-field canvas {
   position: absolute;
@@ -452,44 +453,14 @@
   padding: 52px 15px;
   text-align: center;
 }
-.scene-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-  gap: 10px;
-  border-top: 1px solid var(--line);
-  color: #c2cad5;
-  font-size: .85rem;
-}
-.scene-footer small {
-  color: var(--muted);
-  font: 500 .72rem var(--mono);
-  white-space: nowrap;
-}
-.scene-fade:not([hidden]) {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.scene-fade input {
+.scene-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 3px;
   accent-color: var(--gold);
-}
-#map-panel .scene-footer small {
-  display: none;
-}
-.scene.local-scene .scene-footer,
-#map-panel .scene.local-scene .scene-footer {
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-.scene.local-scene .scene-footer small,
-#map-panel .scene.local-scene .scene-footer small {
-  display: block;
-  white-space: normal;
+  pointer-events: none;
 }
 #map-panel:fullscreen {
   height: 100%;
@@ -538,12 +509,6 @@
   }
 }
 @media (max-width: 700px) {
-  .scene-footer small {
-    display: none;
-  }
-  .scene-footer {
-    font-size: .78rem;
-  }
   .scene-actions label {
     padding-inline: 6px;
     gap: 4px;

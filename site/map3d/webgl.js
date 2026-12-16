@@ -101,7 +101,6 @@ export function webgl(canvas, lost) {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
   let count, previousCut;
   return {
-    name: 'WebGL 2',
     upload(mesh) {
       gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
       gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);

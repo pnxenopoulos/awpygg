@@ -53,12 +53,8 @@ const template = `
         </button>
       </div>
     </div>
+    <progress class="scene-progress" aria-label="Loading local Dust II textures" max="100" hidden></progress>
     <p class="scene-message" role="status" hidden></p>
-  </div>
-  <div class="scene-footer">
-    <span></span>
-    <label class="scene-fade" hidden><input type="checkbox" /> Flash fade</label>
-    <small></small>
   </div>
 `;
 
@@ -84,7 +80,7 @@ export class MapViewer {
     this.cut = get('input');
     this.height = get('output');
     this.message = get('.scene-message');
-    this.help = get('.scene-footer span');
+    this.progress = get('.scene-progress');
     this.scope = get('.scene-scope');
     this.scopeLabel = get('.scene-scope span');
     this.crosshair = get('.scene-crosshair');
@@ -93,10 +89,6 @@ export class MapViewer {
       this.minimap = new Minimap(get('.scene-minimap'), (id) => this.follow(id));
     }
     this.flash = get('.scene-flash');
-    this.fade = get('.scene-fade input');
-    this.fade.checked = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.fade.onchange = () => this.redraw();
-    this.info = get('small');
     this.cut.oninput = () => {
       this.height.textContent = this.cut.value === this.cut.max ? 'Full' : this.cut.value;
       this.redraw();
@@ -130,7 +122,6 @@ export class MapViewer {
     this.followed = this.lastFollowed = null;
     this.markers.replaceChildren();
     this.tags.clear();
-    this.info.textContent = this.help.textContent = '';
     this.status(text);
     this.setFrame([]);
   }
@@ -223,19 +214,16 @@ export class MapViewer {
   upload() {
     this.renderer.upload(this.mesh);
     this.places.hidden = !this.local;
-    const localPlayers = this.replay && this.renderer.supportsCS2;
-    this.root.classList.toggle('local-scene', !!(this.local || localPlayers));
     this.root.classList.remove('scene-loading');
     this.status('');
     this.reset();
-    this.loadSurface();
-    if (localPlayers) this.loadPlayers();
+    if (this.local && this.renderer.supportsCS2) this.loadSurface();
+    if (this.replay && this.renderer.supportsCS2) this.loadPlayers();
   }
 
   cancelPlayers() {
     this.playerRequest?.abort();
     this.renderer?.unloadPlayers?.();
-    this.fade.parentElement.hidden = true;
     this.flash.style.opacity = '0';
     this.scope.hidden = true;
     this.crosshair.hidden = true;
@@ -248,7 +236,6 @@ export class MapViewer {
     try {
       await this.renderer.loadPlayers(signal);
       if (signal.aborted) return;
-      this.updateHelp();
       this.redraw();
     } catch (error) {
       if (signal.aborted) return;
@@ -259,32 +246,24 @@ export class MapViewer {
   cancelSurface() {
     this.request?.abort();
     this.request = null;
+    this.progress.hidden = true;
     this.renderer?.unloadCS2?.();
   }
 
   async loadSurface() {
-    if (!this.local || !this.renderer.supportsCS2) {
-      this.info.textContent = this.renderer.name + ' · ' +
-        (this.mesh.indices.length / 3).toLocaleString('en-US') + ' triangles';
-      if (this.local && !this.renderer.supportsCS2)
-        this.info.textContent = 'Local textures require WebGPU with BC compression';
-      this.redraw();
-      return;
-    }
     this.request = new AbortController();
     const { signal } = this.request;
-    const progress = (pct) => { this.info.textContent = 'Loading local Dust II · ' + pct + '%'; };
-    progress(0);
+    this.progress.value = 0;
+    this.progress.hidden = false;
     try {
-      const triangles = await this.renderer.loadCS2(signal, progress);
+      await this.renderer.loadCS2(signal, (pct) => { this.progress.value = pct; });
       if (signal.aborted) return;
       this.request = null;
-      this.info.textContent = 'CS2 · Baked lighting · ' + triangles.toLocaleString('en-US') + ' triangles';
+      this.progress.hidden = true;
     } catch (error) {
       if (signal.aborted) return;
-      console.error(error);
+      console.warn('Local textures unavailable. Showing geometry.', error);
       this.cancelSurface();
-      this.info.textContent = 'Local textures unavailable · Showing geometry';
     }
     this.redraw();
   }
@@ -327,18 +306,8 @@ export class MapViewer {
     for (const button of this.zoomButtons) button.hidden = !!id;
     this.minimap?.update(this.players, id, this.timeline);
     this.onCameraChange?.();
-    this.updateHelp();
     if (focus) this.canvas.focus({ preventScroll: true });
     this.redraw();
-  }
-
-  updateHelp() {
-    const player = this.players.find((p) => p.id === this.followed);
-    const figures = this.renderer?.playersReady ? 'Estimated poses' : 'Simplified players';
-    this.fade.parentElement.hidden = !player;
-    this.help.textContent = player
-      ? player.name + ' · POV · ' + figures
-      : 'Drag to look · WASD to fly · Q/E down/up · Shift for speed';
   }
 
   setFrame(players, previous = [], time = 0, timeline = null) {
@@ -423,8 +392,9 @@ export class MapViewer {
       const pov = this.controls.mode === 'pov';
       const followed = this.followed;
       const player = pov && this.players.find((p) => p.id === followed);
-      this.flash.style.opacity = '0';
       const live = player && livePlayer(player);
+      const effects = this.timeline?.effects;
+      this.flash.style.opacity = live ? String(.84 * (effects?.flashes.get(followed) ?? 0)) : '0';
       this.hud?.update(live ? player : null, this.timeline);
       if (pov && !live) {
         this.scope.hidden = true;
@@ -434,7 +404,6 @@ export class MapViewer {
       }
       if (!this.message.hidden) this.status('');
       const { players, previous, time, timeline } = this;
-      const effects = timeline?.effects;
       const camera = pov ? playerView(player, effects) : this.controls.camera;
       const scoped = camera.fov < normalFov;
       this.scope.hidden = !scoped;
@@ -451,8 +420,6 @@ export class MapViewer {
       this.scene[35] = pov || this.cut.value === this.cut.max ? 1e9 : Number(this.cut.value);
       const cut = this.scene[35];
       if (this.replay && !pov) this.drawLabels(view, w, h, cut);
-      if (pov && this.fade.checked)
-        this.flash.style.opacity = String(.84 * (effects?.flashes.get(followed) ?? 0));
       const replay = this.renderer.playersReady ? { players, previous, time, timeline, pov: followed, scoped, cut } : null;
       const figures = replay ? [] : this.figures.build(players, previous, time, followed, cut);
       this.renderer.draw(this.scene, figures, replay, effects, time);

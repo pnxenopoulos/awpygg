@@ -106,7 +106,6 @@ export async function webgpu(canvas, adapter, lost) {
     view, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store',
   });
   return {
-    name: 'WebGPU',
     supportsCS2: bc,
     get playersReady() { return !!agents; },
     get busy() { return inFlight >= 2; },
@@ -133,7 +132,6 @@ export async function webgpu(canvas, adapter, lost) {
         signal.throwIfAborted();
       }
       detailed = model;
-      return model.triangles;
     },
     unloadCS2() {
       detailed?.destroy();

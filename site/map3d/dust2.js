@@ -102,7 +102,6 @@ export async function prepareDust(device, format, scene, shadow, sampler, signal
       Number(materials[a.material].transparent) - Number(materials[b.material].transparent));
     let casting = false;
     return {
-      triangles: data.indexCount / 3,
       // Moving players share the world's probe textures and sun settings.
       globals,
       playerShadows(models) {
