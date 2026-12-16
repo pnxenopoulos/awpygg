@@ -543,8 +543,8 @@ function buildRoster() {
 function makePlayer(p) {
   const button = el('button', 'player');
   button.onclick = () => {
-    if (mapMesh?.byteLength) open3D(p.id);
-    else selectPlayer(p.id);
+    if (scene.hidden) selectPlayer(p.id);
+    else open3D(p.id);
   };
   const name = el('span', 'name', p.name),
     money = el('small'),
@@ -684,7 +684,8 @@ function selectPlayer(id) {
 }
 $('back-players').onclick = () => selectPlayer(null);
 function renderRoster(players) {
-  const highlighted = scene.hidden ? selected : mapViewer?.followed;
+  const in3D = !scene.hidden;
+  const highlighted = in3D ? mapViewer?.followed : selected;
   const present = new Set(players.map((p) => p.id));
   for (const [id, row] of playerRows) {
     if (!present.has(id)) {
@@ -721,11 +722,13 @@ function renderRoster(players) {
         previous.primary === p.primary &&
         previous.secondary === p.secondary &&
         previous.name === p.name &&
+        row.in3D === in3D &&
         row.pressed === pressed &&
         row.loadout === (p.grenades?.join(',') ?? 'unknown')
       )
         return;
       row.previous = p;
+      row.in3D = in3D;
       row.pressed = pressed;
       row.button.querySelector('.name').textContent = p.name;
       row.button.classList.toggle('dead', p.hp <= 0);
@@ -758,7 +761,7 @@ function renderRoster(players) {
         row.helmet.title +
         ' · ' +
         row.nades.title +
-        (mapMesh?.byteLength ? ' · Follow in 3D' : ' · Player stats');
+        (in3D ? ' · Follow in 3D' : ' · Player stats');
       row.button.setAttribute('aria-label', row.button.title);
     });
   }
@@ -917,7 +920,7 @@ $('view-radar').onclick = () => {
   setMapView(false);
   renderRoster(currentPlayers);
 };
-$('view-3d').onclick = () => open3D(selected);
+$('view-3d').onclick = () => open3D();
 async function open3D(id) {
   if (selected) selectPlayer(null);
   setMapView(true);

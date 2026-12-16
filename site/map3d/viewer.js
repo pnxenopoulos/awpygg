@@ -6,6 +6,7 @@ import { CameraControls } from './controls.js';
 import { placeLabel } from '../map-labels.js';
 import { Figures, livePlayer } from './players.js';
 import { PlayerHud } from './player-hud.js';
+import { Minimap } from './minimap.js';
 import { webgpu } from './webgpu.js';
 import { webgl } from './webgl.js';
 
@@ -27,6 +28,10 @@ const template = `
     <div class="scene-flash" aria-hidden="true"></div>
     <div class="scene-markers"></div>
     <div class="scene-hud" hidden></div>
+    <div class="scene-minimap" role="group" aria-label="Player minimap" hidden>
+      <div class="mini-field"></div>
+      <span class="mini-name" aria-hidden="true"></span>
+    </div>
     <div class="scene-tools">
       <div class="scene-modes" role="group" aria-label="Camera mode">
         <button type="button" data-mode="orbit" aria-pressed="true">Orbit</button>
@@ -94,7 +99,10 @@ export class MapViewer {
     this.scope = get('.scene-scope');
     this.scopeLabel = get('.scene-scope span');
     this.crosshair = get('.scene-crosshair');
-    if (replay) this.hud = new PlayerHud(get('.scene-hud'));
+    if (replay) {
+      this.hud = new PlayerHud(get('.scene-hud'));
+      this.minimap = new Minimap(get('.scene-minimap'), (id) => this.follow(id));
+    }
     this.flash = get('.scene-flash');
     this.fade = get('.scene-fade input');
     this.fade.checked = !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -223,6 +231,7 @@ export class MapViewer {
       }
       if (id !== this.loadId) return;
       this.mesh = mesh;
+      this.minimap?.configure(map, radar);
       this.bounds = mapBounds(mesh.vertices, radar);
       this.scene = sceneUniforms(this.bounds);
       this.cut.min = this.bounds.low;
@@ -359,6 +368,7 @@ export class MapViewer {
     this.cut.parentElement.hidden = mode === 'pov';
     for (const button of this.zoomButtons) button.hidden = mode === 'pov';
     this.markers.hidden = mode !== 'orbit';
+    this.minimap?.update(this.players, this.followed);
     this.onCameraChange?.();
     this.updateHelp();
     if (focus) this.canvas.focus({ preventScroll: true });
@@ -418,6 +428,7 @@ export class MapViewer {
       button.classList.toggle('selected', p.id === selected);
     }
     if (this.controls?.mode === 'pov' && !this.followed) this.changeCamera('orbit', false);
+    this.minimap?.update(players, this.followed);
     this.redraw();
   }
 

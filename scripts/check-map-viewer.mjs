@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { Frames } from '../site/replay.js';
 import { inventoryItems } from '../site/map3d/player-hud.js';
-import { drawCone } from '../site/radar.js';
+import { drawCone, lowerFloor, radarImage, radarPoint } from '../site/radar.js';
 import { fieldOfView } from '../site/fov.js';
 import { Figures } from '../site/map3d/players.js';
 import { particles } from '../site/map3d/particles.js';
@@ -17,6 +17,14 @@ const catalog = JSON.parse(await asset('spatial/maps.json'));
 const maps = JSON.parse(await asset('game/maps.json'));
 const names = Object.keys(catalog).filter((map) => catalog[map].includes('.mesh'));
 assert.ok(names.includes('de_dust2'));
+// The main radar and clickable minimap share a north-up overview.
+const dust = maps.de_dust2;
+assert.deepEqual(radarPoint(dust, dust.pos_x, dust.pos_y), [0, 0]);
+assert.deepEqual(radarPoint(dust, dust.pos_x + 512 * dust.scale, dust.pos_y - 512 * dust.scale), [.5, .5]);
+assert.equal(lowerFloor(dust, -600), false);
+assert.equal(lowerFloor(maps.de_nuke, -496), true);
+assert.equal(lowerFloor(maps.de_nuke, -495), false);
+assert.equal(radarImage('de_nuke', true), './assets/game/radars/de_nuke_lower.png');
 for (const map of names) {
   const raw = gunzipSync(await asset('spatial/' + map + '.mesh.gz'));
   const mesh = decodeMesh(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));

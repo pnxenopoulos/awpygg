@@ -44,7 +44,9 @@ In **3D**, follow a player in first person to see the same zoom changes, a circu
 
 Drag to orbit, Shift-drag to pan and scroll to zoom. On touchscreens, pan with two fingers or pinch to zoom. Lower **Height** to cut away ceilings. Double-click a floor to enter free flight at eye height. Drag to look around, move with WASD, use Q/E to descend or climb and hold Shift to move faster. Reset returns to the full overview.
 
-In a replay with map geometry, click a row in **Players** to follow that player in 3D. Click another row to switch players. You can also choose **3D** beside **Radar** and use the **Orbit** and **Free flight** buttons. Click a name in Orbit or choose a player in the POV menu to follow them. Orbit labels show live positions even behind walls. POV uses the recorded yaw and pitch and estimates eye height from crouch state. A player who dies stays selected so you can seek back. Click a marker on the 2D radar to open that player's stats.
+In **Radar**, click a row in **Players** or a player marker to open that player's stats. Choose **3D** beside **Radar** to explore maps with geometry using **Orbit** or **Free flight**.
+
+In **3D**, click a player in the list or on the upper-right minimap to follow them. A white ring marks the current POV. The minimap follows that player's floor and dims players on other levels. You can also click a name in Orbit or use the POV menu. Orbit labels show live positions even behind walls. POV uses the recorded yaw and pitch and estimates eye height from crouch state. A player who dies stays selected so you can seek back.
 
 First person shows a small lime crosshair until the scope takes over. In both first and third person, the lower left shows the live player's HP, armor, helmet and inventory. The active item is highlighted in gold. The HUD and player list show **magazine / reserve** for the active item when recorded. The reserve uses the demo's own units, which can be spare magazines. Older replay files show only the equipment they recorded.
 

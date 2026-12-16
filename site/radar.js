@@ -5,6 +5,21 @@ import { drawItemIcon, itemName, itemUrl } from './equipment.js';
 const colors = { 2: '#ffc06a', 3: '#93c8ff' };
 const missing = -2147483648;
 
+export function radarImage(map, lower) {
+  return './assets/game/radars/' + map + (lower ? '_lower' : '') + '.png';
+}
+
+// Fractions of the original overview, before fitting, panning or zooming.
+export function radarPoint(transform, x, y) {
+  const span = transform.scale * 1024;
+  return [(x - transform.pos_x) / span, (transform.pos_y - y) / span];
+}
+
+export function lowerFloor(transform, z) {
+  const lower = transform.verticalsections?.lower;
+  return !!lower && z >= +lower.AltitudeMin && z < +lower.AltitudeMax;
+}
+
 // Fit the visible overview, excluding the transparent border shipped with many radars.
 export function imageBounds(img) {
   const thumb = document.createElement('canvas');
@@ -161,8 +176,7 @@ export class Radar {
           this.draw();
         }
       };
-      img.src =
-        './assets/game/radars/' + map + (lower ? '_lower' : '') + '.png';
+      img.src = radarImage(map, lower);
     }
     this.draw();
   }
@@ -226,14 +240,11 @@ export class Radar {
       ctx.drawImage(this.background, left, top, size, size);
       ctx.filter = 'none';
     }
-    const section = transform.verticalsections?.lower;
-    const project = (x, y) => [
-      left + (((x - transform.pos_x) / transform.scale) * size) / 1024,
-      top + (((transform.pos_y - y) / transform.scale) * size) / 1024,
-    ];
-    const onFloor = (z) =>
-      !section ||
-      (z >= +section.AltitudeMin && z < +section.AltitudeMax) === this.lower;
+    const project = (x, y) => {
+      const [u, v] = radarPoint(transform, x, y);
+      return [left + u * size, top + v * size];
+    };
+    const onFloor = (z) => lowerFloor(transform, z) === this.lower;
     const points = this.players
       .filter((p) => p.hp > 0 && p.x !== missing && p.y !== missing && onFloor(p.z))
       .map((p) => {
