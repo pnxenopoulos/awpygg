@@ -297,7 +297,6 @@
 .scene-tools:has(.scene-surface:not([hidden])) select:first-child {
   max-width: 44%;
 }
-.scene-north,
 .scene-actions > * {
   display: flex;
   align-items: center;
@@ -307,17 +306,6 @@
   border: 1px solid #455262;
   border-radius: 4px;
   color: #dce4eb;
-}
-.scene-north {
-  padding: 0 10px 0 4px;
-  font: 500 .78rem var(--mono);
-}
-.scene-north svg {
-  width: 28px;
-  height: 28px;
-  color: var(--gold);
-}
-.scene-actions > * {
   pointer-events: auto;
 }
 .scene-actions label {

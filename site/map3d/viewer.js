@@ -43,10 +43,6 @@ const template = `
         <option value="lighting">Lighting</option>
         <option value="mesh">Geometry</option>
       </select>
-      <span class="scene-north" aria-hidden="true">
-        <svg viewBox="0 0 32 32"><path d="M16 2 8 26 16 21 24 26Z" fill="currentColor"/><path d="M16 2V21L24 26Z" fill="#ba7714"/></svg>
-        N
-      </span>
     </div>
     <div class="scene-actions">
       <label title="Hide geometry above this height in map units">
@@ -93,7 +89,6 @@ export class MapViewer {
     this.surface.onchange = () => this.changeSurface();
     this.cut = get('input');
     this.height = get('output');
-    this.north = get('.scene-north svg');
     this.message = get('.scene-message');
     this.help = get('.scene-footer span');
     this.scope = get('.scene-scope');
@@ -500,7 +495,6 @@ export class MapViewer {
       const eye = offset(camera.target, basis(camera.yaw, camera.pitch).forward, -camera.distance);
       this.scene.set([...eye, Number(!camera.distance)], 40);
       this.scene[35] = pov || this.cut.value === this.cut.max ? 1e9 : Number(this.cut.value);
-      this.north.style.transform = 'rotate(' + (camera.yaw - Math.PI / 2) + 'rad)';
       if (this.controls.mode === 'orbit') this.drawLabels(view, w, h);
       const cut = this.scene[35];
       const id = chase ? null : player?.id;
