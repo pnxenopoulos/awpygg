@@ -36,9 +36,7 @@ export class CameraControls {
       if (!this.camera || this.mode === 'pov' || e.metaKey || e.ctrlKey) return;
       e.preventDefault();
       const pixels = e.deltaY * [1, 16, canvas.clientHeight][e.deltaMode];
-      const rect = canvas.getBoundingClientRect();
-      this.zoom(Math.exp(clamp(pixels / 550, -.7, .7)),
-        e.clientX - rect.left - rect.width / 2, e.clientY - rect.top - rect.height / 2);
+      this.zoom(Math.exp(clamp(pixels / 550, -.7, .7)));
       redraw();
     }, { passive: false });
     canvas.onkeydown = (e) => {
@@ -55,57 +53,40 @@ export class CameraControls {
   }
 
   reset(bounds) {
-    this.bounds = bounds;
-    this.mode = 'orbit';
     this.camera = overview(bounds, this.canvas.clientWidth / this.canvas.clientHeight || 1);
-    this.keys.clear();
-    this.pointers.clear();
+    this.switchTo('fly');
   }
 
   switchTo(mode) {
-    const c = this.camera;
-    if (mode === 'fly' && c.distance) {
-      c.target = offset(c.target, basis(c.yaw, c.pitch).forward, -c.distance);
-      c.distance = 0;
-    } else if (mode === 'orbit' && !c.distance) {
-      c.distance = this.bounds.span * .16;
-      c.target = offset(c.target, basis(c.yaw, c.pitch).forward, c.distance);
-    }
     this.keys.clear();
+    this.pointers.clear();
     this.mode = mode;
   }
 
   turn(dx, dy) {
     const c = this.camera;
-    c.yaw += this.mode === 'fly' ? -dx : dx;
+    c.yaw -= dx;
     c.pitch = clamp(c.pitch + dy, -89 * radians, 89 * radians);
   }
 
   pan(dx, dy) {
     const c = this.camera;
     const { right, up } = basis(c.yaw, c.pitch);
-    const scale = (c.distance || 500) / this.canvas.clientHeight;
+    const scale = 500 / this.canvas.clientHeight;
     c.target = offset(offset(c.target, right, -dx * scale), up, dy * scale);
   }
 
-  zoom(factor, x = 0, y = 0) {
+  zoom(factor) {
     const c = this.camera;
-    if (!c.distance) {
-      c.target = offset(c.target, basis(c.yaw, c.pitch).forward, (1 - factor) * 600);
-      return;
-    }
-    const next = clamp(c.distance * factor, 36, this.bounds.span * 6);
-    // Keep the point under the cursor fixed on the plane through the orbit center.
-    this.pan(x * (next / c.distance - 1), y * (next / c.distance - 1));
-    c.distance = next;
+    c.target = offset(c.target, basis(c.yaw, c.pitch).forward, (1 - factor) * 600);
   }
 
   advance(dt) {
     if (!this.keys.size) return false;
     const pressed = (code) => Number(this.keys.has(code));
     const c = this.camera;
-    const { right, forward } = basis(c.yaw, this.mode === 'fly' ? c.pitch : 0);
-    const speed = dt * (c.distance ? c.distance * .58 : 580) *
+    const { right, forward } = basis(c.yaw, c.pitch);
+    const speed = dt * 580 *
       (pressed('ShiftLeft') || pressed('ShiftRight') ? 3 : 1);
     c.target = offset(c.target, right, speed * (pressed('KeyD') - pressed('KeyA')));
     c.target = offset(c.target, forward, speed * (pressed('KeyW') - pressed('KeyS')));

@@ -69,6 +69,9 @@
         <symbol id="i-rounds" viewBox="0 0 24 24">
           <path d="M9 6h12M9 12h12M9 18h12M3 6h1m-1 6h1m-1 6h1" />
         </symbol>
+        <symbol id="i-fly" viewBox="0 0 24 24">
+          <path d="M21.5 2.5 15 21.2l-4.3-7.9-7.9-4.2zM10.7 13.3 21.5 2.5" />
+        </symbol>
         <symbol id="i-players" viewBox="0 0 24 24">
           <circle cx="9" cy="8" r="3" />
           <path
@@ -296,6 +299,18 @@
                   title="Show field of view cones"
                 >
                   <svg aria-hidden="true"><use href="#i-fov" /></svg>
+                </button>
+                <button
+                  id="free-flight"
+                  class="icon"
+                  type="button"
+                  aria-label="Free flight"
+                  aria-controls="replay-3d"
+                  aria-pressed="false"
+                  title="Free flight"
+                  hidden
+                >
+                  <svg aria-hidden="true"><use href="#i-fly" /></svg>
                 </button>
                 <div class="map-mode" role="group" aria-label="Map view" hidden>
                   <button id="view-radar" aria-pressed="true">Radar</button>

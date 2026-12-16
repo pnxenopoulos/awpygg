@@ -54,12 +54,17 @@ export function basis(yaw, pitch) {
   };
 }
 
+// The free camera starts above the map.
+const flightScale = 1.32;
 export function overview({ center, span }, aspect) {
+  const yaw = 68 * radians, pitch = 55 * radians;
+  // Fit the near corner of the rotated overview as well as the far edge.
+  const half = span * (Math.sin(yaw) + Math.cos(yaw)) / 2;
+  const distance = half * (Math.cos(pitch) + flightScale * Math.max(Math.sin(pitch), 1 / aspect));
   return {
-    target: offset(center, basis(68 * radians, 0).forward, -span * .055),
-    yaw: 68 * radians,
-    pitch: 51 * radians,
-    distance: span * 1.31 / Math.min(1, aspect * .93),
+    target: offset(center, basis(yaw, pitch).forward, -distance),
+    // Leave room below the nearer buildings for the bottom controls.
+    yaw, pitch: pitch + 6 * radians, distance: 0,
   };
 }
 
@@ -80,8 +85,7 @@ export function projection(camera, aspect, span, sun = false) {
   const eye = offset(camera.target, forward, -camera.distance);
   const near = sun ? 0 : Math.max(1, camera.distance / 160);
   const far = sun ? span * 4 : Math.max(span * 5, camera.distance + span * 2);
-  const scale = sun ? 1.4 / span : camera.distance ? 2
-    : camera.fov ? cameraScale(camera.fov, aspect) : 1.32;
+  const scale = sun ? 1.4 / span : camera.fov ? cameraScale(camera.fov, aspect) : flightScale;
   const depth = (sun ? 1 : far) / (far - near);
   const m = new Float32Array(16);
   for (let i = 0; i < 4; i++) {
@@ -107,7 +111,8 @@ export function project(m, { x, y, z }) {
 export function pickSurface({ vertices: v, indices }, camera, u, y, aspect, cut) {
   const { right, up, forward } = basis(camera.yaw, camera.pitch);
   const origin = offset(camera.target, forward, -camera.distance);
-  const ray = offset(offset(forward, right, (u - .5) * aspect), up, .5 - y);
+  const scale = camera.fov ? cameraScale(camera.fov, aspect) : flightScale;
+  const ray = offset(offset(forward, right, (2 * u - 1) * aspect / scale), up, (1 - 2 * y) / scale);
   const [dx, dy, dz] = ray;
   let nearest = Infinity;
   for (let i = 0; i < indices.length; i += 3) {

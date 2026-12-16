@@ -1,9 +1,8 @@
 import {
-  basis, chaseView, decodeMesh, mapBounds, offset, pickSurface, playerView, project, projection, radians, sceneUniforms,
+  basis, chaseView, decodeMesh, mapBounds, offset, pickSurface, playerView, projection, radians, sceneUniforms,
 } from './scene.js';
 import { normalFov } from '../fov.js';
 import { CameraControls } from './controls.js';
-import { placeLabel } from '../map-labels.js';
 import { Figures, livePlayer } from './players.js';
 import { PlayerHud } from './player-hud.js';
 import { Minimap } from './minimap.js';
@@ -26,26 +25,17 @@ const template = `
       </svg>
     </span>
     <div class="scene-flash" aria-hidden="true"></div>
-    <div class="scene-markers"></div>
     <div class="scene-hud" hidden></div>
     <div class="scene-minimap" role="group" aria-label="Player minimap" hidden>
       <div class="mini-field"></div>
       <span class="mini-name" aria-hidden="true"></span>
     </div>
-    <div class="scene-tools">
-      <div class="scene-modes" role="group" aria-label="Camera mode">
-        <button type="button" data-mode="orbit" aria-pressed="true">Orbit</button>
-        <button type="button" data-mode="fly" aria-pressed="false">Free flight</button>
-      </div>
-      <select aria-label="3D camera">
-        <option value="" disabled selected>Player POV</option>
-        <optgroup label="Fly to">
-          <option value="a-site">A site</option>
-          <option value="b-site">B site</option>
-          <option value="mid">Mid</option>
-        </optgroup>
-      </select>
-    </div>
+    <select class="scene-places" aria-label="Fly to" hidden>
+      <option value="" disabled selected>Fly to…</option>
+      <option value="a-site">A site</option>
+      <option value="b-site">B site</option>
+      <option value="mid">Mid</option>
+    </select>
     <div class="scene-actions">
       <label title="Hide geometry above this height in map units">
         Height <input type="range" aria-label="Cutaway height" /><output>Full</output>
@@ -75,7 +65,8 @@ const template = `
 export class MapViewer {
   figures = new Figures();
   players = [];
-  tags = new Map();
+  followed = null;
+  lastFollowed = null;
 
   constructor(root, { replay = false, onCameraChange } = {}) {
     this.root = root;
@@ -83,15 +74,10 @@ export class MapViewer {
     root.innerHTML = template;
     const get = (selector) => root.querySelector(selector);
     this.viewport = get('.scene-viewport');
-    this.markers = get('.scene-markers');
-    this.camera = get('select');
     this.onCameraChange = onCameraChange;
-    this.modes = root.querySelectorAll('.scene-modes button');
-    for (const button of this.modes)
-      button.onclick = () => this.changeCamera(button.dataset.mode);
-    if (!replay) this.camera.options[0].text = 'Fly to…';
-    this.places = get('optgroup');
-    this.places.remove();
+    this.places = get('.scene-places');
+    if (replay) this.places.remove();
+    else this.places.onchange = () => this.flyTo(this.places.value);
     this.cut = get('input');
     this.height = get('output');
     this.message = get('.scene-message');
@@ -119,9 +105,6 @@ export class MapViewer {
       this.redraw();
     };
     this.info = get('small');
-    this.camera.onchange = () => {
-      if (!this.flyTo(this.camera.value)) this.changeCamera('pov');
-    };
     this.cut.oninput = () => {
       this.height.textContent = this.cut.value === this.cut.max ? 'Full' : this.cut.value;
       this.redraw();
@@ -134,7 +117,7 @@ export class MapViewer {
     fullscreen.hidden = !document.fullscreenEnabled;
     fullscreen.onclick = async () => {
       if (document.fullscreenElement) await document.exitFullscreen();
-      else await root.requestFullscreen();
+      else await (root.closest('#map-panel') ?? root).requestFullscreen();
     };
     this.resize = new ResizeObserver(() => this.redraw());
     this.resize.observe(this.viewport);
@@ -152,6 +135,7 @@ export class MapViewer {
     this.loadId = Symbol();
     this.root.classList.add('scene-loading');
     this.bounds = this.mesh = null;
+    this.followed = this.lastFollowed = null;
     this.info.textContent = this.help.textContent = '';
     this.status(text);
     this.setFrame([]);
@@ -206,16 +190,16 @@ export class MapViewer {
     this.viewport.prepend(node);
     this.controls = new CameraControls(node, () => this.redraw());
     node.ondblclick = (event) => {
-      if (this.controls.mode !== 'orbit' || !this.mesh) return;
+      if (this.controls.mode !== 'fly' || !this.mesh) return;
       const rect = node.getBoundingClientRect();
       const point = pickSurface(this.mesh, this.controls.camera,
         (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height,
         rect.width / rect.height, Number(this.cut.value));
       if (!point) return;
-      this.changeCamera('fly');
       point[2] += 64;
       this.controls.camera.target = point;
       this.controls.camera.pitch = 0;
+      this.redraw();
     };
   }
 
@@ -244,9 +228,7 @@ export class MapViewer {
 
   upload() {
     this.renderer.upload(this.mesh);
-    if (this.local) this.camera.append(this.places);
-    else this.places.remove();
-    this.camera.hidden = !this.replay && !this.local;
+    this.places.hidden = !this.local;
     const localPlayers = this.replay && this.renderer.supportsCS2;
     this.root.classList.toggle('local-scene', !!(this.local || localPlayers));
     this.root.classList.remove('scene-loading');
@@ -334,7 +316,7 @@ export class MapViewer {
     const [target, yaw, pitch] = dustViews[place];
     this.cut.value = this.cut.max;
     this.cut.oninput();
-    this.changeCamera('fly');
+    this.changeCamera(null);
     this.controls.camera = { target: [...target], yaw: yaw * radians, pitch: pitch * radians, distance: 0 };
     return true;
   }
@@ -344,31 +326,26 @@ export class MapViewer {
     this.controls.reset(this.bounds);
     this.cut.value = this.cut.max;
     this.cut.oninput();
-    this.changeCamera('orbit', false);
-  }
-
-  get followed() {
-    return this.camera.value.startsWith('pov:') ? this.camera.value.slice(4) : null;
+    this.changeCamera(null, false);
   }
 
   follow(id) {
-    const tag = this.tags.get(id);
-    if (!tag) return;
-    this.camera.value = tag.option.value;
-    this.changeCamera('pov');
+    if (this.players.some((p) => p.id === id)) this.changeCamera(id);
   }
 
-  changeCamera(mode, focus = true) {
+  toggleFlight() {
+    this.changeCamera(this.followed ? null : this.lastFollowed);
+  }
+
+  changeCamera(id, focus = true) {
     if (!this.bounds) return;
-    if (mode !== 'pov') this.camera.value = '';
-    for (const button of this.modes)
-      button.setAttribute('aria-pressed', String(mode === button.dataset.mode));
-    this.controls.switchTo(mode);
-    this.viewport.classList.toggle('at-eye', mode !== 'orbit');
-    this.cut.parentElement.hidden = mode === 'pov';
-    for (const button of this.zoomButtons) button.hidden = mode === 'pov';
-    this.markers.hidden = mode !== 'orbit';
-    this.minimap?.update(this.players, this.followed);
+    this.followed = id;
+    if (id) this.lastFollowed = id;
+    this.controls.switchTo(id ? 'pov' : 'fly');
+    this.places.value = '';
+    this.cut.parentElement.hidden = !!id;
+    for (const button of this.zoomButtons) button.hidden = !!id;
+    this.minimap?.update(this.players, id, this.timeline);
     this.onCameraChange?.();
     this.updateHelp();
     if (focus) this.canvas.focus({ preventScroll: true });
@@ -376,82 +353,29 @@ export class MapViewer {
   }
 
   updateHelp() {
-    const mode = this.controls.mode;
+    const player = this.players.find((p) => p.id === this.followed);
     const figures = this.playerToggle.checked ? 'Estimated poses' : 'Simplified players';
-    this.chase.parentElement.hidden = mode !== 'pov' || !this.playerToggle.checked;
-    const follow = this.playerToggle.checked && this.chase.checked;
-    this.fade.parentElement.hidden = mode !== 'pov' || follow;
-    this.help.textContent = mode === 'pov'
-      ? follow ? 'Estimated poses · POV near walls' : 'Approximate POV · ' + figures
-      : mode === 'fly'
-        ? 'Drag to look · WASD to fly · Q/E down/up · Shift for speed'
-        : 'Drag to orbit · Shift-drag or two fingers to pan · Scroll or pinch to zoom · Double-click a floor to fly';
+    this.chase.parentElement.hidden = !player || !this.playerToggle.checked;
+    const chase = this.playerToggle.checked && this.chase.checked;
+    this.fade.parentElement.hidden = !player || chase;
+    this.help.textContent = player
+      ? player.name + ' · ' + (chase ? 'Third person · POV near walls' : 'POV · ' + figures)
+      : 'Drag to look · WASD to fly · Q/E down/up · Shift for speed';
   }
 
-  // Only update the player list when participants change. A dead player's
-  // option stays selected while seeking so the POV returns on a live frame.
-  setFrame(players, previous = [], time = 0, selected = null, timeline = null) {
+  setFrame(players, previous = [], time = 0, timeline = null) {
     this.players = players;
     this.previous = previous;
     this.time = time;
     this.timeline = timeline;
-    for (const [id, tag] of this.tags) {
-      if (players.some((p) => p.id === id)) continue;
-      if (this.followed === id) this.camera.value = '';
-      tag.button.remove();
-      tag.option.remove();
-      this.tags.delete(id);
+    // Keep a dead player selected across seeks, but release a departed player.
+    if (this.lastFollowed && !players.some((p) => p.id === this.lastFollowed)) {
+      this.lastFollowed = null;
+      this.changeCamera(null, false);
+      return;
     }
-    for (const p of players) {
-      let tag = this.tags.get(p.id);
-      if (!tag) {
-        const option = new Option('POV · ' + p.name, 'pov:' + p.id);
-        this.camera.add(option);
-        const button = document.createElement('button');
-        const name = document.createElement('span');
-        button.append(name);
-        button.type = 'button';
-        button.onclick = () => this.follow(p.id);
-        this.markers.append(button);
-        tag = { button, option, name };
-        this.tags.set(p.id, tag);
-      }
-      const { button, option, name } = tag;
-      const label = 'POV · ' + p.name;
-      if (option.text !== label) option.text = label;
-      if (name.textContent !== p.name) {
-        button.title = label;
-        button.setAttribute('aria-label', label);
-        name.textContent = p.name;
-      }
-      button.classList.toggle('ct', p.side === 3);
-      button.classList.toggle('selected', p.id === selected);
-    }
-    if (this.controls?.mode === 'pov' && !this.followed) this.changeCamera('orbit', false);
-    this.minimap?.update(players, this.followed);
+    this.minimap?.update(players, this.followed, timeline);
     this.redraw();
-  }
-
-  drawLabels(view, w, h) {
-    const points = [];
-    for (const p of this.players) {
-      const tag = this.tags.get(p.id);
-      const point = livePlayer(p) && p.z <= this.scene[35] &&
-        project(view, { x: p.x, y: p.y, z: p.z + (p.crouched ? 54 : 72) });
-      if (tag.button.hidden !== !point) tag.button.hidden = !point;
-      if (point) points.push({ ...tag, x: point[0] * w, y: point[1] * h });
-    }
-    const occupied = points.map(({ x, y }) => ({ x: x - 6, y: y - 6, w: 12, h: 12 }));
-    const widths = points.map(({ name }) => name.offsetWidth);
-    points.forEach(({ x, y, button, name }, i) => {
-      const box = placeLabel(x, y, widths[i], 20, occupied, w, h);
-      occupied.push(box);
-      const dx = box.x - x, dy = box.y - y;
-      button.style.transform = 'translate(' + x + 'px,' + y + 'px)';
-      name.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
-      button.style.setProperty('--length', Math.hypot(dx + box.w / 2, dy + 10) + 'px');
-      button.style.setProperty('--angle', Math.atan2(dy + 10, dx + box.w / 2) + 'rad');
-    });
   }
 
   redraw() {
@@ -499,7 +423,6 @@ export class MapViewer {
       const eye = offset(camera.target, basis(camera.yaw, camera.pitch).forward, -camera.distance);
       this.scene.set([...eye, Number(!camera.distance)], 40);
       this.scene[35] = pov || this.cut.value === this.cut.max ? 1e9 : Number(this.cut.value);
-      if (this.controls.mode === 'orbit') this.drawLabels(view, w, h);
       const cut = this.scene[35];
       const id = chase ? null : player?.id;
       if (id && this.fade.checked && !this.fade.parentElement.hidden)

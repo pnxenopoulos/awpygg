@@ -33,9 +33,14 @@ for (const map of names) {
   for (const aspect of [.6, 1.85]) {
     const camera = overview(bounds, aspect);
     const matrix = projection(camera, aspect, bounds.span);
-    const [x, y, z] = camera.target;
+    assert.equal(camera.distance, 0, 'Free flight rotates at the camera position');
+    const [x, y, z] = bounds.center;
     const center = project(matrix, { x, y, z });
-    assert.ok(center.every((n) => Math.abs(n - .5) < 1e-5), map);
+    assert.ok(Math.abs(center[0] - .5) < 1e-5 && center[1] > .4 && center[1] < .5, map);
+    for (const dx of [-.5, .5]) for (const dy of [-.5, .5]) {
+      const corner = project(matrix, { x: x + dx * bounds.span, y: y + dy * bounds.span, z });
+      assert.ok(corner && corner[1] < .92, map);
+    }
   }
 }
 

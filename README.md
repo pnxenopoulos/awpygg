@@ -36,17 +36,17 @@ Use the full version in `package.json` and [CHANGELOG.md](CHANGELOG.md). For eac
 
 ## Field of view
 
-In **Tactical map**, click the fan icon beside **Radar** to toggle team-colored field of view cones. The cones are hidden by default. They follow each live player's facing direction and narrow when the recorded camera zooms in. The label shows the scoped angle in degrees. The cones illustrate viewing direction and angle, so they can extend through walls and smoke.
+In **Tactical map**, click the fan icon to toggle team-colored field of view cones. **Radar** and the 3D minimap share this setting. The cones are hidden by default. They follow each live player's facing direction and narrow when the recorded camera zooms in. The radar label shows the scoped angle in degrees. The cones illustrate viewing direction and angle, so they can extend through walls and smoke.
 
 In **3D**, follow a player in first person to see the same zoom changes, a circular scope overlay and the recorded angle. Third person and free flight keep their usual framing. Both views use the demo's camera FOV on a 4:3 reference frame and default to 90° when scope data is unavailable. Zoom changes take effect at the recorded tick, including when seeking.
 
 ## Exploring in 3D
 
-Drag to orbit, Shift-drag to pan and scroll to zoom. On touchscreens, pan with two fingers or pinch to zoom. Lower **Height** to cut away ceilings. Double-click a floor to enter free flight at eye height. Drag to look around, move with WASD, use Q/E to descend or climb and hold Shift to move faster. Reset returns to the full overview.
+Free flight starts above the map. Drag to look around, move with WASD, use Q/E to descend or climb and hold Shift to move faster. Shift-drag to pan and scroll to move forward or back. On touchscreens, pan with two fingers or pinch to move. Lower **Height** to cut away ceilings. Double-click a floor to move to eye height. Reset returns to the full overview.
 
-In **Radar**, click a row in **Players** or a player marker to open that player's stats. Choose **3D** beside **Radar** to explore maps with geometry using **Orbit** or **Free flight**.
+In **Radar**, click a row in **Players** or a player marker to open that player's stats. Choose **3D** beside **Radar** to explore maps with geometry.
 
-In **3D**, click a player in the list or on the upper-right minimap to follow them. A white ring marks the current POV. The minimap follows that player's floor and dims players on other levels. You can also click a name in Orbit or use the POV menu. Orbit labels show live positions even behind walls. POV uses the recorded yaw and pitch and estimates eye height from crouch state. A player who dies stays selected so you can seek back.
+In **3D**, click a player in the list or on the upper-right minimap to follow them. Use the arrow icon beside **Radar** to enter **Free flight** and click it again to return to the last player you followed. A white ring marks the current POV. The minimap follows that player's floor and dims players on other levels. POV uses the recorded yaw and pitch and estimates eye height from crouch state. A player who dies stays selected so you can seek back.
 
 First person shows a small lime crosshair until the scope takes over. In both first and third person, the lower left shows the live player's HP, armor, helmet and inventory. The active item is highlighted in gold. The HUD and player list show **magazine / reserve** for the active item when recorded. The reserve uses the demo's own units, which can be spare magazines. Older replay files show only the equipment they recorded.
 
@@ -66,7 +66,7 @@ make serve-cs2 CS2_DIR="/path/to/Counter-Strike Global Offensive/game/csgo"
 
 Open [local Dust II](http://127.0.0.1:4184/tools/map-viewer/) or choose **3D** in a [local Dust II replay](http://127.0.0.1:4184/). Set `CS2_PORT` to change the port. The browser needs WebGPU and BC texture compression for **Local CS2**. The lightweight mesh stays visible while the scene loads.
 
-The viewer loads the local materials and baked lighting automatically. Use the camera menu to jump to [A site](http://127.0.0.1:4184/tools/map-viewer/?map=de_dust2#a-site), [B site](http://127.0.0.1:4184/tools/map-viewer/?map=de_dust2#b-site) or [Mid](http://127.0.0.1:4184/tools/map-viewer/?map=de_dust2#mid). Other maps and unsupported browsers use the lightweight mesh.
+The viewer loads the local materials and baked lighting automatically. The standalone viewer's **Fly to** menu jumps to [A site](http://127.0.0.1:4184/tools/map-viewer/?map=de_dust2#a-site), [B site](http://127.0.0.1:4184/tools/map-viewer/?map=de_dust2#b-site) or [Mid](http://127.0.0.1:4184/tools/map-viewer/?map=de_dust2#mid). Other maps and unsupported browsers use the lightweight mesh.
 
 The loopback server reads the installed packages with [ValveResourceFormat](https://github.com/ValveResourceFormat/ValveResourceFormat). It holds about 690 MiB of scene data in memory and sends it to the local browser on each load. Allow additional memory for the GPU and replay. The server serves only the built site and that scene. The static build and Git contain no extracted CS2 scene data. Stop the server with Ctrl+C. Run `make check-cs2` in a second terminal to verify the local scene and its buffers.
 

@@ -898,19 +898,32 @@ function updateScene(effects) {
   if (scene.hidden || !mapViewer || loadedMesh !== mapMesh || frameIndex < 0) return;
   const prior = Math.max(round().lo, frameIndex - 1);
   const previous = prior < frameIndex ? frames.read(prior) : [];
-  mapViewer.setFrame(currentPlayers, previous, currentTick() / rate(), selected,
-    { frames, index: frameIndex, lo: round().lo, rate: rate(), effects: effects ?? roundEffects.at(currentTick()) });
+  mapViewer.setFrame(currentPlayers, previous, currentTick() / rate(), {
+    frames, index: frameIndex, lo: round().lo, rate: rate(),
+    effects: effects ?? roundEffects.at(currentTick()), showFov: radar.showFov,
+  });
 }
 const coneButton = $('toggle-fov');
+const flyButton = $('free-flight');
+flyButton.onclick = () => mapViewer?.toggleFlight();
+function syncCamera() {
+  const flying = !mapViewer?.followed;
+  flyButton.setAttribute('aria-pressed', String(flying));
+  flyButton.title = flying && mapViewer?.lastFollowed
+    ? 'Return to player POV' : 'Free flight';
+  renderRoster(currentPlayers);
+}
 coneButton.onclick = () => {
   radar.showFov = !radar.showFov;
   coneButton.setAttribute('aria-pressed', String(radar.showFov));
   coneButton.title = (radar.showFov ? 'Hide' : 'Show') + ' field of view cones';
-  radar.draw();
+  if (scene.hidden) radar.draw();
+  else updateScene();
 };
 function setMapView(use3d) {
   scene.hidden = !use3d;
-  coneButton.hidden = use3d;
+  flyButton.hidden = !use3d;
+  coneButton.setAttribute('aria-controls', use3d ? 'replay-3d' : 'canvas');
   $('stage').hidden = use3d;
   document.querySelector('.map-legend').hidden = use3d;
   $('view-radar').setAttribute('aria-pressed', String(!use3d));
@@ -930,7 +943,7 @@ async function open3D(id) {
     if (scene.hidden || mesh !== mapMesh) return;
     mapViewer ??= new MapViewer(scene, {
       replay: true,
-      onCameraChange: () => renderRoster(currentPlayers),
+      onCameraChange: syncCamera,
     });
     if (loadedMesh !== mesh) {
       loadedMesh = mesh;
@@ -943,7 +956,7 @@ async function open3D(id) {
       mapViewer.follow(id);
       if (matchMedia('(max-width: 840px)').matches)
         scene.scrollIntoView({ block: 'nearest' });
-    } else renderRoster(currentPlayers);
+    } else syncCamera();
   } catch (error) {
     scene.textContent = 'Could not open the 3D view. ' + error.message;
   }
