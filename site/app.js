@@ -16,7 +16,12 @@ import {
   roundProbabilities,
 } from './win-probability.js';
 import { filterSwings, matchPlayerStats, swingRoster } from './player-stats.js';
-import { StatsTable, formatPlayerStat, wpaField } from './stats-table.js';
+import {
+  StatsTable,
+  formatPlayerStat,
+  headshotFields,
+  wpaField,
+} from './stats-table.js';
 import { attachTooltip } from './tooltip.js';
 import { Radar } from './radar.js';
 import { RoundEffects } from './effects.js';
@@ -644,6 +649,7 @@ const statFields = [
   ['adr', 'ADR', 'Average damage per round'],
   ['kast', 'KAST', 'Rounds with a kill, assist, survival or traded death'],
   wpaField,
+  ...headshotFields,
 ];
 function showPlayerSummary(player) {
   $('player-summary').hidden = !player;

@@ -172,7 +172,7 @@ impl Demo {
             scoreboard: scoreboard::Scoreboard,
         }
         serde_json::to_string(&ReplayIndex {
-            version: 12,
+            version: 13,
             postplant,
             map: header.map_name,
             rate: interval.recip(),

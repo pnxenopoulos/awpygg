@@ -1990,13 +1990,17 @@ dialog::backdrop {
 #summary-values {
   display: grid;
   container-type: inline-size;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 1px;
   margin: 20px 0 0;
 }
 #summary-values div {
+  grid-column: span 2;
   padding: 10px 6px;
   background: #202630;
+}
+#summary-values :is(.stat-headshot_kills, .stat-headshot_pct) {
+  grid-column: span 3;
 }
 #summary-values dt {
   color: var(--muted);

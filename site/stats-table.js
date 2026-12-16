@@ -6,9 +6,18 @@ export const wpaField = [
   'WPA',
   'Win Probability Added. The viewer uses GLM round-win v1 to measure the change credited to each player. The total sums their signed damage, trade, flash assist, bomb, and clock contributions across the selected rounds. A 10 percentage-point gain is +0.10 WPA.',
 ];
+export const headshotFields = [
+  ['headshot_kills', 'Headshots'],
+  [
+    'headshot_pct',
+    'HS%',
+    'Percentage of enemy kills that were headshots. Players with no kills show 0%.',
+  ],
+];
 const columns = [
   ['name', 'Player'],
   ['kills', 'Kills'],
+  ...headshotFields,
   ['deaths', 'Deaths'],
   ['assists', 'Assists'],
   [
@@ -77,7 +86,7 @@ export function formatPlayerStat(key, value) {
   if (value == null) return '—';
   if (key === 'wpa' || key.endsWith('_wpa'))
     return wpaFormat.format(Math.abs(value) < 0.005 ? 0 : value);
-  if (key === 'kast') return value.toFixed(1) + '%';
+  if (key === 'kast' || key === 'headshot_pct') return value.toFixed(1) + '%';
   if (key === 'adr') return value.toFixed(1);
   return String(value);
 }
@@ -135,7 +144,8 @@ export class StatsTable {
     button.className = 'sort-stat';
     button.textContent = label;
     const explain =
-      ['trades', 'kast', 'adr', 'wpa'].includes(key) || key.endsWith('_wpa');
+      ['headshot_pct', 'trades', 'kast', 'adr', 'wpa'].includes(key) ||
+      key.endsWith('_wpa');
     button.title = explain ? 'Sort by ' + label : detail || label;
     button.setAttribute(
       'aria-label',

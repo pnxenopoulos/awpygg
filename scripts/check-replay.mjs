@@ -346,6 +346,24 @@ assert.deepEqual(
   [5, 5],
 );
 const zywoo = table.teams[1].find((row) => row.id === player.id);
+// Use total kills as the denominator, including when the side split is uneven.
+assert.equal(stats.headshot_kills, 8);
+assert.equal(stats.headshot_pct, 800 / 19);
+for (const [scope, count, percentage] of [
+  ['match', 8, '42.1%'],
+  ['ct', 5, '33.3%'],
+  ['t', 3, '75.0%'],
+]) {
+  assert.equal(zywoo[scope].headshot_kills, count);
+  assert.equal(
+    formatPlayerStat('headshot_pct', zywoo[scope].headshot_pct),
+    percentage,
+  );
+}
+const noKills = table.teams[0].find((row) => row.name === 'alex666').t;
+assert.equal(noKills.kills, 0);
+assert.equal(noKills.headshot_kills, 0);
+assert.equal(noKills.headshot_pct, 0);
 // Reference shares from Awpy 3.7 wpa_events with the released GLM scorer.
 const expectedWpa = JSON.parse(await get('scripts/fixtures/mirage/wpa.json'));
 for (const row of table.teams.flat()) {
@@ -636,6 +654,8 @@ assert.deepEqual(
 for (const scope of ['match', 'ct', 't']) {
   const rows = playerRows(score.names, table.teams, scope, [
     'kills',
+    'headshot_kills',
+    'headshot_pct',
     'wpa',
     'trade_wpa',
   ]);
@@ -648,6 +668,8 @@ for (const scope of ['match', 'ct', 't']) {
     p.id,
     p[scope].rounds,
     p[scope].kills,
+    p[scope].headshot_kills,
+    p[scope].headshot_pct,
     p[scope].wpa,
     p[scope].trade_wpa,
   ]);
