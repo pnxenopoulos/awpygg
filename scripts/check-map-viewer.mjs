@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { Frames } from '../site/replay.js';
+import { inventoryItems } from '../site/map3d/player-hud.js';
 import { drawCone } from '../site/radar.js';
 import { fieldOfView } from '../site/fov.js';
 import { Figures } from '../site/map3d/players.js';
@@ -62,6 +63,7 @@ assert.throws(() => decodeMesh(geometry));
 function sample(rowBytes, all = false) {
   const dict = new TextEncoder().encode(JSON.stringify({
     rowBytes, players: [{ name: 'test', id: '42' }], weapons: all ? ['glock'] : [''],
+    inventories: all && rowBytes === 38 ? [[[0, 'knife'], [101, 'knife,glock']]] : undefined,
   }));
   const bytes = (6 + rowBytes) * (all ? 2 : 1);
   const buffer = new ArrayBuffer(8 + dict.length + bytes);
@@ -86,6 +88,25 @@ function sample(rowBytes, all = false) {
   return new Frames(buffer);
 }
 const sequence = sample(38, true);
+assert.equal(sequence.inventoryAt(1, '42'), 'knife,glock');
+assert.equal(sequence.inventoryAt(0, '42'), 'knife');
+assert.equal(sequence.inventoryAt(1, '99'), '');
+assert.equal(sample(36, true).inventoryAt(1, '42'), '');
+assert.deepEqual(inventoryItems({
+  primary: 'awp', secondary: 'glock', weapon: 'flashbang', flags: 2,
+  grenades: [0, 2, 0, 0, 0, 0],
+}, 'knife,glock,flashbang,awp,taser,smokegrenade'), [
+  { item: 'awp', count: 1, active: false },
+  { item: 'glock', count: 1, active: false },
+  { item: 'knife', count: 1, active: false },
+  { item: 'taser', count: 1, active: false },
+  { item: 'flashbang', count: 2, active: true },
+  { item: 'defuser', count: 1, active: false },
+]);
+assert.deepEqual(inventoryItems({ weapon: 'glock', flags: 1, grenades: null }), [
+  { item: 'glock', count: 1, active: true },
+  { item: 'c4', count: 1, active: false },
+]);
 assert.equal(sequence.actionStart(1, 0, sequence.read(1)[0], 128), 101);
 assert.equal(sequence.actionStart(1, 1, sequence.read(1)[0], 128), -Infinity);
 const old = playerView(sample(36));

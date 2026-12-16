@@ -70,6 +70,15 @@ export class Frames {
     };
   }
 
+  // Only the followed player needs the additional inventory history. Each
+  // chunk starts with its own player slots and initial equipment snapshot.
+  inventoryAt(index, id) {
+    const dict = this.chunks.findLast((chunk) => chunk.start <= index);
+    if (!dict.inventories) return '';
+    const slot = dict.players.findIndex((p) => p.id === id);
+    return dict.inventories[slot]?.findLast(([tick]) => tick <= this.ticks[index])?.[1] ?? '';
+  }
+
   // Look back only through the current animation window. This avoids decoding
   // every player's whole loadout for each preceding tick during a POV seek.
   actionStart(index, lo, player, windowTicks) {

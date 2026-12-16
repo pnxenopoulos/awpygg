@@ -46,6 +46,8 @@ Drag to orbit, Shift-drag to pan and scroll to zoom. On touchscreens, pan with t
 
 In a replay, choose **3D** beside **Radar** when the map has geometry. Choose a name on the map or a POV in the camera menu to follow a player through playback and seeking. Orbit labels show live positions even behind walls. POV uses the recorded yaw and pitch and estimates eye height from crouch state. A player who dies stays selected so you can seek back.
 
+First person shows a small lime crosshair until the scope takes over. In both first and third person, the lower left shows the live player's HP, armor, helmet and inventory. The active item is highlighted in gold. Older replay files show only the equipment they recorded.
+
 The viewer uses WebGPU with a WebGL 2 fallback. It renders the same simplified Awpy visibility mesh used for plant support, with custom lighting, shadows and animated figures. WebGPU draws approximate smoke, flames, bursts and a pulsing light at the planted bomb. These effects use recorded lifetimes, positions and fire cells. In first person, **Flash fade** uses the selected player's recorded blind durations. It starts off if your system requests reduced motion. WebGL 2 supports the fade and lightweight figures only.
 
 The geometry omits visual details such as moving doors. Smoke uses layered particles and can extend through walls. The viewer cannot establish exactly what was visible in CS2. Switching cameras and rendering effects has no impact on statistics.

@@ -5,6 +5,7 @@ import { normalFov } from '../fov.js';
 import { CameraControls } from './controls.js';
 import { placeLabel } from '../map-labels.js';
 import { Figures, livePlayer } from './players.js';
+import { PlayerHud } from './player-hud.js';
 import { webgpu } from './webgpu.js';
 import { webgl } from './webgl.js';
 
@@ -18,8 +19,14 @@ const dustViews = {
 const template = `
   <div class="scene-viewport">
     <div class="scene-scope" hidden><span></span></div>
+    <span class="scene-crosshair" aria-hidden="true" hidden>
+      <svg viewBox="0 0 16 16" stroke="#95ff20" stroke-width="2">
+        <path d="M1 8h5m4 0h5M8 1v5m0 4v5"/>
+      </svg>
+    </span>
     <div class="scene-flash" aria-hidden="true"></div>
     <div class="scene-markers"></div>
+    <div class="scene-hud" hidden></div>
     <div class="scene-tools">
       <select aria-label="3D camera">
         <option value="orbit">Orbit</option>
@@ -91,6 +98,8 @@ export class MapViewer {
     this.help = get('.scene-footer span');
     this.scope = get('.scene-scope');
     this.scopeLabel = get('.scene-scope span');
+    this.crosshair = get('.scene-crosshair');
+    if (replay) this.hud = new PlayerHud(get('.scene-hud'));
     this.flash = get('.scene-flash');
     this.fade = get('.scene-fade input');
     this.fade.checked = !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -255,6 +264,8 @@ export class MapViewer {
     this.chase.parentElement.hidden = this.fade.parentElement.hidden = true;
     this.flash.style.opacity = '0';
     this.scope.hidden = true;
+    this.crosshair.hidden = true;
+    this.hud?.update(null);
   }
 
   async loadPlayers() {
@@ -280,6 +291,7 @@ export class MapViewer {
       text.textContent = 'CS2 players unavailable';
       this.playerLabel.title = 'Showing simplified players';
       console.warn('Using simplified players.', error);
+      this.redraw();
     }
   }
 
@@ -462,8 +474,11 @@ export class MapViewer {
       const pov = this.controls.mode === 'pov';
       const player = pov && this.players.find((p) => 'pov:' + p.id === this.camera.value);
       this.flash.style.opacity = '0';
-      if (pov && (!player || !livePlayer(player))) {
+      const live = player && livePlayer(player);
+      this.hud?.update(live ? player : null, this.timeline);
+      if (pov && !live) {
         this.scope.hidden = true;
+        this.crosshair.hidden = true;
         this.status('No live position for this player at this tick.');
         return;
       }
@@ -474,6 +489,7 @@ export class MapViewer {
       const camera = chase || (pov ? playerView(player, effects) : this.controls.camera);
       const scoped = camera.fov < normalFov;
       this.scope.hidden = !scoped;
+      this.crosshair.hidden = !pov || !!chase || scoped;
       if (scoped) {
         this.scope.style.setProperty('--radius', Math.min(w, h * 4 / 3) / 2 + 'px');
         const label = 'Scoped · ' + camera.fov + '°';

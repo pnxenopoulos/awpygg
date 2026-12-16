@@ -279,6 +279,8 @@ fn decode(
 #[derive(Default)]
 struct Chunk {
     players: Vec<Player>,
+    // Per player, store only changes to the complete carried item list.
+    inventories: Vec<Vec<(i32, String)>>,
     ids: HashMap<u64, u16>,
     bots: HashMap<String, u16>,
     #[cfg(target_arch = "wasm32")]
@@ -304,9 +306,10 @@ impl Chunk {
 
     fn finish(mut self, out: &mut Vec<u8>) -> Result<(), String> {
         self.close_tick();
-        let dict = serde_json::to_vec(
-            &serde_json::json!({"rowBytes":38,"players":self.players,"weapons":self.weapons}),
-        )
+        let dict = serde_json::to_vec(&serde_json::json!({
+            "rowBytes": 38, "players": self.players, "weapons": self.weapons,
+            "inventories": self.inventories,
+        }))
         .map_err(|e| e.to_string())?;
         let size = self.blocks.iter().map(Vec::len).sum::<usize>() + self.bytes.len();
         out.reserve_exact(8 + dict.len() + size);
@@ -383,6 +386,7 @@ impl Extend<PlayerState> for Chunk {
                     id: identity(s.steamid, &name),
                     name,
                 });
+                self.inventories.push(Vec::new());
                 slot
             };
             let mut weapon_id = |name| {
@@ -447,6 +451,14 @@ impl Extend<PlayerState> for Chunk {
                 .extend(weapon_id(s.secondary_weapon.unwrap_or("")).to_le_bytes());
             self.bytes
                 .extend(((s.pitch * 100.0).round() as i16).to_le_bytes());
+            let changes = &mut self.inventories[slot as usize];
+            if s.health > 0
+                && changes
+                    .last()
+                    .is_none_or(|(_, items)| *items != s.inventory)
+            {
+                changes.push((s.tick, s.inventory));
+            }
             self.count += 1;
         }
     }
@@ -472,6 +484,8 @@ mod tests {
                     side: Some("terrorist"),
                     name: Some(name.into()),
                     steamid: id,
+                    health: 100,
+                    inventory: if tick < 20 { "knife" } else { "knife,glock" }.into(),
                     yaw: 270.25,
                     pitch: -13.75,
                     is_crouched: true,
@@ -492,6 +506,10 @@ mod tests {
         assert_eq!(dict["players"][0]["id"], "42");
         assert_eq!(dict["players"][1]["id"], "bot/bot A");
         assert_eq!(dict["players"][2]["id"], "bot/bot B");
+        assert_eq!(
+            dict["inventories"][0],
+            serde_json::json!([[0, "knife"], [20, "knife,glock"]])
+        );
         let frames = &out[8 + dict_len..];
         assert_eq!(data_len, frames.len());
         assert_eq!(dict["rowBytes"], 38);
