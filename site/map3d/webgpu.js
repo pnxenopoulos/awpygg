@@ -134,9 +134,6 @@ export async function webgpu(canvas, adapter, lost) {
       detailed = model;
       return model.triangles;
     },
-    setCS2Mode(mode) {
-      detailed.setMode(mode);
-    },
     unloadCS2() {
       detailed?.destroy();
       detailed = null;

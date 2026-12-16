@@ -689,7 +689,7 @@ h1 {
 .player {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 48px 34px;
+  grid-template-columns: minmax(0, 1fr) 48px auto 34px;
   align-content: center;
   align-items: center;
   gap: 2px 9px;
@@ -796,12 +796,28 @@ h1 {
   flex-wrap: wrap;
 }
 .gun {
+  grid-column: 2;
   height: 20px;
   width: 46px;
   object-fit: contain;
   opacity: 0.71;
 }
+.ammo {
+  color: #b7c4d1;
+  font: 500 .74rem var(--mono);
+  white-space: nowrap;
+}
+.ammo b {
+  color: var(--text);
+}
+.player .ammo {
+  grid-column: 3;
+  min-width: 6ch;
+  text-align: right;
+  word-spacing: -.2em;
+}
 .health {
+  grid-column: 4;
   font: 500 0.74rem var(--mono);
   color: #c9ced5;
   text-align: right;
@@ -1287,12 +1303,16 @@ dialog::backdrop {
     padding-left: 9px;
   }
   .player {
-    grid-template-columns: minmax(0, 1fr) 35px 30px;
+    grid-template-columns: minmax(0, 1fr) 35px auto 30px;
     gap: 2px 5px;
     padding: 4px 9px;
   }
   .gun {
     width: 34px;
+  }
+  .player .ammo {
+    padding-right: 6px;
+    border-right: 1px solid #455262;
   }
   .map-legend {
     gap: 10px;
@@ -1431,7 +1451,7 @@ dialog::backdrop {
   .player {
     min-height: 37px;
     padding: 4px 7px;
-    grid-template-columns: minmax(0, 1fr) 27px 25px;
+    grid-template-columns: minmax(0, 1fr) 27px auto 25px;
     gap: 2px 4px;
   }
   .player .name {
@@ -1498,7 +1518,7 @@ dialog::backdrop {
     display: none;
   }
   .player {
-    grid-template-columns: minmax(0, 1fr) 23px 22px;
+    grid-template-columns: minmax(0, 1fr) 23px auto 22px;
   }
   .gun {
     width: 23px;

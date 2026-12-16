@@ -1,4 +1,4 @@
-import { grenadeKinds, itemName, itemUrl } from '../equipment.js';
+import { grenadeKinds, itemName, itemUrl, updateAmmo } from '../equipment.js';
 
 export function inventoryItems(p, inventory = '') {
   // Older recordings have only the active item and some equipment slots.
@@ -50,11 +50,13 @@ export class PlayerHud {
           <b></b>
         </span>
         <img alt="Helmet" title="Helmet equipped" src="${itemUrl('helmet')}" hidden />
+        <div class="ammo" role="group" hidden></div>
       </div>
       <div class="scene-inventory" role="group" aria-label="Inventory"></div>`;
     this.hp = root.querySelector('.scene-hp');
     this.armor = root.querySelector('.scene-armor');
     this.helmet = root.querySelector('img');
+    this.ammo = root.querySelector('.ammo');
     this.items = root.querySelector('.scene-inventory');
   }
 
@@ -64,6 +66,10 @@ export class PlayerHud {
       return;
     }
     if (this.root.hidden) this.root.hidden = false;
+    if (player.ammo !== this.lastAmmo) {
+      this.lastAmmo = player.ammo;
+      updateAmmo(this.ammo, player.ammo);
+    }
     const inventory = timeline?.frames?.inventoryAt(timeline.index, player.id);
     const key = [inventory, player.primary, player.secondary, player.weapon,
       player.grenades, player.flags & 3].join('|');

@@ -137,10 +137,20 @@
 }
 .scene-hp { color: #70e5a4; }
 .scene-armor { color: var(--blue); }
-.scene-vitals b {
+.scene-vitals span b {
   color: white;
   min-width: 3ch;
   text-align: right;
+}
+.scene-vitals .ammo {
+  font-size: 14px;
+  padding-left: 10px;
+  border-left: 1px solid #455262;
+  pointer-events: auto;
+}
+.scene-vitals .ammo b {
+  color: var(--gold);
+  font-size: 19px;
 }
 .scene-vitals svg {
   width: 16px;
@@ -283,19 +293,43 @@
 }
 .scene-tools {
   top: 12px;
+  justify-content: flex-start;
 }
 .scene-actions {
   bottom: 12px;
 }
 .scene-tools select {
-  max-width: 70%;
+  max-width: 48%;
   pointer-events: auto;
 }
-.scene-surface {
-  margin-right: auto;
+.scene-modes {
+  display: flex;
+  flex-shrink: 0;
+  height: 34px;
+  border: 1px solid #455262;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #191f28;
+  font: 600 .93rem Barlow, sans-serif;
+  pointer-events: auto;
 }
-.scene-tools:has(.scene-surface:not([hidden])) select:first-child {
-  max-width: 44%;
+.scene-modes button {
+  white-space: nowrap;
+  padding-inline: 10px;
+}
+.scene-modes button + button {
+  border-left: 1px solid #455262;
+}
+.scene-modes button[aria-pressed='false']:hover {
+  background: #384253;
+}
+.scene-modes button[aria-pressed='true'],
+.scene-modes button[aria-pressed='true']:hover {
+  color: var(--gold);
+  background: #44341e;
+}
+.scene-modes button:focus-visible {
+  outline-offset: -2px;
 }
 .scene-actions > * {
   display: flex;
@@ -459,6 +493,13 @@
     font-size: 15px;
     line-height: 20px;
     gap: 3px;
+  }
+  .scene-vitals .ammo {
+    font-size: 12px;
+    padding-left: 7px;
+  }
+  .scene-vitals .ammo b {
+    font-size: 16px;
   }
   .scene-inventory span {
     width: 30px;

@@ -180,8 +180,6 @@ fn bump(rg: vec2f, strength: f32) -> vec3f {
   let gloss = pow(max(0., dot(n, halfVector)), mix(100., 6., nr.b));
   let specular = mix(vec3f(.045), rgb, metal) * gloss * (1. - nr.b * .75);
   let direct = sun.color.rgb * sun.color.w * sunlight * diffuse;
-  if (sun.mode.x == 1.) { return vec4f(pow(rgb, vec3f(1. / 2.2)), alpha); }
-  if (sun.mode.x == 2.) { return vec4f(display((ambient * ao + direct) * .35), alpha); }
   let radiance = (ambient * ao + direct) * rgb + specular * direct;
   let mapped = display(radiance * .7);
   let haze = .3 * smoothstep(650., 4650., distance(v.position, scene.camera.xyz)) * scene.camera.w;

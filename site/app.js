@@ -20,7 +20,7 @@ import { StatsTable, formatPlayerStat, wpaField } from './stats-table.js';
 import { attachTooltip } from './tooltip.js';
 import { Radar } from './radar.js';
 import { RoundEffects } from './effects.js';
-import { grenadeKinds, itemName, itemUrl } from './equipment.js';
+import { grenadeKinds, itemName, itemUrl, updateAmmo } from './equipment.js';
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
@@ -77,7 +77,7 @@ let currentPlayers = [],
   teamRows = new Map();
 const radar = new Radar($('canvas'), (id) => selectPlayer(id));
 const scene = $('replay-3d');
-let mapViewer, mapMesh, loadedMesh;
+let mapViewer, mapMesh, loadedMesh, sceneLoad;
 const round = () => rounds[roundIndex];
 const currentTick = () => frames.ticks[frameIndex];
 const rate = () => metadata.rate || 64;
@@ -542,7 +542,10 @@ function buildRoster() {
 }
 function makePlayer(p) {
   const button = el('button', 'player');
-  button.onclick = () => selectPlayer(p.id);
+  button.onclick = () => {
+    if (mapMesh?.byteLength) open3D(p.id);
+    else selectPlayer(p.id);
+  };
   const name = el('span', 'name', p.name),
     money = el('small'),
     gun = el('img', 'gun'),
@@ -554,6 +557,7 @@ function makePlayer(p) {
   gun.onerror = () => {
     gun.hidden = true;
   };
+  const ammo = el('span', 'ammo');
   const gear = el('span', 'gear');
   const armor = el('span', 'armor'),
     armorValue = el('span');
@@ -564,11 +568,12 @@ function makePlayer(p) {
   gear.append(money, armor, helmet, carried, nades);
   bar.append(fill);
   hp.append(number, bar);
-  button.append(name, gun, hp, gear);
+  button.append(name, gun, ammo, hp, gear);
   return {
     button,
     money,
     gun,
+    ammo,
     number,
     fill,
     armor,
@@ -679,6 +684,7 @@ function selectPlayer(id) {
 }
 $('back-players').onclick = () => selectPlayer(null);
 function renderRoster(players) {
+  const highlighted = scene.hidden ? selected : mapViewer?.followed;
   const present = new Set(players.map((p) => p.id));
   for (const [id, row] of playerRows) {
     if (!present.has(id)) {
@@ -702,12 +708,13 @@ function renderRoster(players) {
         team.block.insertBefore(row.button, team.block.children[n + 1] ?? null);
       // Movement is continuous. The loadout and accessible label rarely change.
       const previous = row.previous;
-      const pressed = selected === p.id;
+      const pressed = highlighted === p.id;
       if (
         previous &&
         previous.hp === p.hp &&
         previous.money === p.money &&
         previous.armor === p.armor &&
+        previous.ammo === p.ammo &&
         previous.helmet === p.helmet &&
         previous.flags === p.flags &&
         previous.weapon === p.weapon &&
@@ -734,6 +741,7 @@ function renderRoster(players) {
         else row.gun.removeAttribute('src');
       }
       row.gun.title = itemName(p.weapon);
+      if (!previous || previous.ammo !== p.ammo) updateAmmo(row.ammo, p.ammo);
       row.button.title =
         p.name +
         ' · ' +
@@ -742,13 +750,15 @@ function renderRoster(players) {
         p.armor +
         ' armor · ' +
         itemName(p.weapon) +
+        (p.ammo ? ' · ' + row.ammo.title : '') +
         (row.carried.title ? ' · ' + row.carried.title : '') +
         (p.flags & 1 ? ' · C4' : '') +
         (p.flags & 2 ? ' · Defuse kit' : '') +
         ' · ' +
         row.helmet.title +
         ' · ' +
-        row.nades.title;
+        row.nades.title +
+        (mapMesh?.byteLength ? ' · Follow in 3D' : ' · Player stats');
       row.button.setAttribute('aria-label', row.button.title);
     });
   }
@@ -762,6 +772,8 @@ function renderFrame(index, force = false) {
   const tick = currentTick(),
     r = round();
   currentPlayers = frames.read(index);
+  for (const p of currentPlayers)
+    p.ammo = p.hp && p.weapon ? roundEffects.ammoAt(p.id, tick) : null;
   const effects = roundEffects.at(tick);
   radar.update(currentPlayers, selected, effects);
   updateScene(effects);
@@ -901,22 +913,38 @@ function setMapView(use3d) {
   $('view-radar').setAttribute('aria-pressed', String(!use3d));
   $('view-3d').setAttribute('aria-pressed', String(use3d));
 }
-$('view-radar').onclick = () => setMapView(false);
-$('view-3d').onclick = async () => {
+$('view-radar').onclick = () => {
+  setMapView(false);
+  renderRoster(currentPlayers);
+};
+$('view-3d').onclick = () => open3D(selected);
+async function open3D(id) {
+  if (selected) selectPlayer(null);
   setMapView(true);
+  const mesh = mapMesh;
   try {
     const { MapViewer } = await import('./map3d/viewer.js');
-    if (scene.hidden) return;
-    mapViewer ??= new MapViewer(scene, { replay: true });
-    if (loadedMesh !== mapMesh) {
-      loadedMesh = mapMesh;
-      await mapViewer.load(mapMesh, transform, mapKey);
+    if (scene.hidden || mesh !== mapMesh) return;
+    mapViewer ??= new MapViewer(scene, {
+      replay: true,
+      onCameraChange: () => renderRoster(currentPlayers),
+    });
+    if (loadedMesh !== mesh) {
+      loadedMesh = mesh;
+      sceneLoad = mapViewer.load(mesh, transform, mapKey);
     }
+    await sceneLoad;
+    if (scene.hidden || mesh !== mapMesh) return;
     updateScene();
+    if (id) {
+      mapViewer.follow(id);
+      if (matchMedia('(max-width: 840px)').matches)
+        scene.scrollIntoView({ block: 'nearest' });
+    } else renderRoster(currentPlayers);
   } catch (error) {
     scene.textContent = 'Could not open the 3D view. ' + error.message;
   }
-};
+}
 function zoom(value, pointer) {
   radar.setZoom(value, pointer);
   $('zoom-value').textContent = radar.zoom.toFixed(1) + '×';

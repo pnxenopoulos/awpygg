@@ -129,10 +129,6 @@ export async function prepareDust(device, format, scene, shadow, sampler, signal
         return i < 0 ? data.probes.length - 1 : i;
       },
       destroy,
-      setMode(mode) {
-        const value = { cs2: 0, albedo: 1, lighting: 2 }[mode];
-        device.queue.writeBuffer(lighting.buffer, 32, new Float32Array([value]));
-      },
       draw(pass, view) {
         if (view[43]) {
           pass.setPipeline(sky);

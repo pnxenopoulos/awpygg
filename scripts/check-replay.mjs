@@ -456,6 +456,12 @@ assert.ok(!effects.at(19522).firing.has(shooter));
 assert.ok(effects.at(19523).firing.has(shooter));
 assert.equal(effects.at(19524).shotAges.get(shooter), 1 / meta.rate);
 const recorded = new RoundEffects({
+  ammo: [
+    { id: '1', start: 70, end: 94, magazine: 1, reserve: 3 },
+    { id: '2', start: 90, end: 112, magazine: 0, reserve: 0 },
+    { id: '1', start: 95, end: 101, magazine: 20, reserve: 2 },
+    { id: '1', start: 110, end: 113, magazine: 12, reserve: 1 },
+  ],
   scopes: [
     { id: '1', start: 90, end: 99, fov: 40 },
     { id: '1', start: 100, end: 103, fov: 10 },
@@ -475,6 +481,15 @@ const recorded = new RoundEffects({
   start: 80, end_tick: 400,
   events: [{ tick: 340, kind: 'finish_plant', actor_id: '2', x: 1, y: 2, z: 3 }],
 }, 64);
+assert.equal(effects.ammoAt(shooter, 19523), null, 'No counts in older exports');
+assert.equal(recorded.ammoAt('1', 94).magazine, 1);
+assert.equal(recorded.ammoAt('1', 95).magazine, 20);
+assert.equal(recorded.ammoAt('1', 95).reserve, 2);
+assert.equal(recorded.ammoAt('2', 95).magazine, 0);
+assert.equal(recorded.ammoAt('2', 95).reserve, 0);
+assert.equal(recorded.ammoAt('1', 102), null, 'No stale counts between items');
+assert.equal(recorded.ammoAt('1', 110).magazine, 12);
+assert.equal(recorded.ammoAt('1', 94).reserve, 3, 'Seek back across reload');
 assert.equal(recorded.at(89).scopes.size, 0);
 assert.equal(recorded.at(90).scopes.get('1'), 40);
 assert.equal(recorded.at(100).scopes.get('1'), 10);

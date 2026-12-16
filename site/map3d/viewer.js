@@ -9,7 +9,7 @@ import { PlayerHud } from './player-hud.js';
 import { webgpu } from './webgpu.js';
 import { webgl } from './webgl.js';
 
-// World coordinates, yaw and pitch for comparing the rendering modes.
+// World coordinates, yaw and pitch for local Dust II shortcuts.
 const dustViews = {
   'a-site': [[1200, 2100, 290], 100, 18],
   'b-site': [[-1440, 2210, 245], 172, 18],
@@ -28,20 +28,17 @@ const template = `
     <div class="scene-markers"></div>
     <div class="scene-hud" hidden></div>
     <div class="scene-tools">
+      <div class="scene-modes" role="group" aria-label="Camera mode">
+        <button type="button" data-mode="orbit" aria-pressed="true">Orbit</button>
+        <button type="button" data-mode="fly" aria-pressed="false">Free flight</button>
+      </div>
       <select aria-label="3D camera">
-        <option value="orbit">Orbit</option>
-        <option value="fly">Free flight</option>
+        <option value="" disabled selected>Player POV</option>
         <optgroup label="Fly to">
           <option value="a-site">A site</option>
           <option value="b-site">B site</option>
           <option value="mid">Mid</option>
         </optgroup>
-      </select>
-      <select class="scene-surface" aria-label="Map rendering" hidden>
-        <option value="cs2">Local CS2</option>
-        <option value="albedo">Albedo</option>
-        <option value="lighting">Lighting</option>
-        <option value="mesh">Geometry</option>
       </select>
     </div>
     <div class="scene-actions">
@@ -75,7 +72,7 @@ export class MapViewer {
   players = [];
   tags = new Map();
 
-  constructor(root, { replay = false } = {}) {
+  constructor(root, { replay = false, onCameraChange } = {}) {
     this.root = root;
     this.replay = replay;
     root.innerHTML = template;
@@ -83,10 +80,13 @@ export class MapViewer {
     this.viewport = get('.scene-viewport');
     this.markers = get('.scene-markers');
     this.camera = get('select');
+    this.onCameraChange = onCameraChange;
+    this.modes = root.querySelectorAll('.scene-modes button');
+    for (const button of this.modes)
+      button.onclick = () => this.changeCamera(button.dataset.mode);
+    if (!replay) this.camera.options[0].text = 'Fly to…';
     this.places = get('optgroup');
     this.places.remove();
-    this.surface = get('.scene-surface');
-    this.surface.onchange = () => this.changeSurface();
     this.cut = get('input');
     this.height = get('output');
     this.message = get('.scene-message');
@@ -112,7 +112,7 @@ export class MapViewer {
     };
     this.info = get('small');
     this.camera.onchange = () => {
-      if (!this.flyTo(this.camera.value)) this.changeCamera();
+      if (!this.flyTo(this.camera.value)) this.changeCamera('pov');
     };
     this.cut.oninput = () => {
       this.height.textContent = this.cut.value === this.cut.max ? 'Full' : this.cut.value;
@@ -204,8 +204,7 @@ export class MapViewer {
         (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height,
         rect.width / rect.height, Number(this.cut.value));
       if (!point) return;
-      this.camera.value = 'fly';
-      this.changeCamera();
+      this.changeCamera('fly');
       point[2] += 64;
       this.controls.camera.target = point;
       this.controls.camera.pitch = 0;
@@ -238,15 +237,13 @@ export class MapViewer {
     this.renderer.upload(this.mesh);
     if (this.local) this.camera.append(this.places);
     else this.places.remove();
+    this.camera.hidden = !this.replay && !this.local;
     const localPlayers = this.replay && this.renderer.supportsCS2;
     this.root.classList.toggle('local-scene', !!(this.local || localPlayers));
-    this.surface.hidden = !this.local;
-    this.surface.disabled = !this.renderer.supportsCS2;
-    this.surface.value = this.local && this.renderer.supportsCS2 ? 'cs2' : 'mesh';
     this.root.classList.remove('scene-loading');
     this.status('');
     this.reset();
-    this.changeSurface();
+    this.loadSurface();
     if (localPlayers) this.loadPlayers();
   }
 
@@ -293,14 +290,11 @@ export class MapViewer {
   cancelSurface() {
     this.request?.abort();
     this.request = null;
-    this.detailedTriangles = 0;
     this.renderer?.unloadCS2?.();
   }
 
-  async changeSurface() {
-    if (!this.mesh || !this.renderer) return;
-    if (this.surface.value === 'mesh') {
-      this.cancelSurface();
+  async loadSurface() {
+    if (!this.local || !this.renderer.supportsCS2) {
       this.info.textContent = this.renderer.name + ' · ' +
         (this.mesh.indices.length / 3).toLocaleString('en-US') + ' triangles';
       if (this.local && !this.renderer.supportsCS2)
@@ -308,64 +302,64 @@ export class MapViewer {
       this.redraw();
       return;
     }
-    // All three views use the same GPU data. A selection made during the
-    // upload takes effect when it finishes without starting a second load.
-    if (this.request) return;
-    if (!this.detailedTriangles) {
-      this.request = new AbortController();
-      const { signal } = this.request;
-      const progress = (pct) => { this.info.textContent = 'Loading local Dust II · ' + pct + '%'; };
-      progress(0);
-      try {
-        const triangles = await this.renderer.loadCS2(signal, progress);
-        if (signal.aborted) return;
-        this.detailedTriangles = triangles;
-        this.request = null;
-      } catch (error) {
-        if (signal.aborted) return;
-        console.error(error);
-        this.cancelSurface();
-        this.surface.value = 'mesh';
-        this.info.textContent = 'Local textures unavailable · Showing geometry';
-        this.redraw();
-        return;
-      }
+    this.request = new AbortController();
+    const { signal } = this.request;
+    const progress = (pct) => { this.info.textContent = 'Loading local Dust II · ' + pct + '%'; };
+    progress(0);
+    try {
+      const triangles = await this.renderer.loadCS2(signal, progress);
+      if (signal.aborted) return;
+      this.request = null;
+      this.info.textContent = 'CS2 · Baked lighting · ' + triangles.toLocaleString('en-US') + ' triangles';
+    } catch (error) {
+      if (signal.aborted) return;
+      console.error(error);
+      this.cancelSurface();
+      this.info.textContent = 'Local textures unavailable · Showing geometry';
     }
-    const mode = this.surface.value;
-    const label = { cs2: 'Baked lighting', albedo: 'Unlit materials', lighting: 'Lighting only' }[mode];
-    this.renderer.setCS2Mode(mode);
-    this.info.textContent = 'CS2 · ' + label + ' · ' + this.detailedTriangles.toLocaleString('en-US') + ' triangles';
     this.redraw();
   }
 
   flyTo(place) {
     if (!this.local || !this.bounds || !Object.hasOwn(dustViews, place)) return false;
     const [target, yaw, pitch] = dustViews[place];
-    this.camera.value = 'fly';
     this.cut.value = this.cut.max;
     this.cut.oninput();
-    this.changeCamera();
+    this.changeCamera('fly');
     this.controls.camera = { target: [...target], yaw: yaw * radians, pitch: pitch * radians, distance: 0 };
     return true;
   }
 
   reset() {
     if (!this.bounds) return;
-    this.camera.value = 'orbit';
     this.controls.reset(this.bounds);
     this.cut.value = this.cut.max;
     this.cut.oninput();
-    this.changeCamera(false);
+    this.changeCamera('orbit', false);
   }
 
-  changeCamera(focus = true) {
+  get followed() {
+    return this.camera.value.startsWith('pov:') ? this.camera.value.slice(4) : null;
+  }
+
+  follow(id) {
+    const tag = this.tags.get(id);
+    if (!tag) return;
+    this.camera.value = tag.option.value;
+    this.changeCamera('pov');
+  }
+
+  changeCamera(mode, focus = true) {
     if (!this.bounds) return;
-    const mode = this.camera.value.startsWith('pov:') ? 'pov' : this.camera.value;
+    if (mode !== 'pov') this.camera.value = '';
+    for (const button of this.modes)
+      button.setAttribute('aria-pressed', String(mode === button.dataset.mode));
     this.controls.switchTo(mode);
     this.viewport.classList.toggle('at-eye', mode !== 'orbit');
     this.cut.parentElement.hidden = mode === 'pov';
     for (const button of this.zoomButtons) button.hidden = mode === 'pov';
     this.markers.hidden = mode !== 'orbit';
+    this.onCameraChange?.();
     this.updateHelp();
     if (focus) this.canvas.focus({ preventScroll: true });
     this.redraw();
@@ -393,6 +387,7 @@ export class MapViewer {
     this.timeline = timeline;
     for (const [id, tag] of this.tags) {
       if (players.some((p) => p.id === id)) continue;
+      if (this.followed === id) this.camera.value = '';
       tag.button.remove();
       tag.option.remove();
       this.tags.delete(id);
@@ -406,10 +401,7 @@ export class MapViewer {
         const name = document.createElement('span');
         button.append(name);
         button.type = 'button';
-        button.onclick = () => {
-          this.camera.value = option.value;
-          this.changeCamera();
-        };
+        button.onclick = () => this.follow(p.id);
         this.markers.append(button);
         tag = { button, option, name };
         this.tags.set(p.id, tag);
@@ -425,7 +417,7 @@ export class MapViewer {
       button.classList.toggle('ct', p.side === 3);
       button.classList.toggle('selected', p.id === selected);
     }
-    if (this.controls?.mode === 'pov' && !this.camera.value.startsWith('pov:')) this.changeCamera();
+    if (this.controls?.mode === 'pov' && !this.followed) this.changeCamera('orbit', false);
     this.redraw();
   }
 
@@ -467,7 +459,8 @@ export class MapViewer {
       if (this.controls.advance(dt)) this.redraw();
 
       const pov = this.controls.mode === 'pov';
-      const player = pov && this.players.find((p) => 'pov:' + p.id === this.camera.value);
+      const followed = this.followed;
+      const player = pov && this.players.find((p) => p.id === followed);
       this.flash.style.opacity = '0';
       const live = player && livePlayer(player);
       this.hud?.update(live ? player : null, this.timeline);

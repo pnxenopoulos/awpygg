@@ -14,6 +14,7 @@ function upperBound(rows, tick, time) {
 }
 const sampleTick = (p) => p[0];
 const shotTick = (t) => t;
+const startTick = (interval) => interval.start;
 
 export class RoundEffects {
   constructor(data, round, rate) {
@@ -42,12 +43,25 @@ export class RoundEffects {
     const overlaps = (effect) =>
       effect.start <= round.end_tick && effect.end >= round.start;
     this.scopes = (data?.scopes ?? []).filter(overlaps);
+    this.ammo = new Map();
+    for (const interval of data?.ammo ?? []) {
+      if (!overlaps(interval)) continue;
+      if (!this.ammo.has(interval.id)) this.ammo.set(interval.id, []);
+      this.ammo.get(interval.id).push(interval);
+    }
     this.areas = (data?.areas ?? []).filter(overlaps);
     this.tracks = (data?.flights ?? []).filter(overlaps);
     this.bursts = (data?.bursts ?? []).filter(
       (e) => e.tick >= round.start && e.tick <= round.end_tick,
     );
     this.shots = Object.entries(data?.shots ?? {});
+  }
+
+  ammoAt(id, tick) {
+    const rows = this.ammo.get(id);
+    if (!rows) return null;
+    const row = rows[upperBound(rows, tick, startTick) - 1];
+    return row && tick <= row.end ? row : null;
   }
 
   at(tick) {

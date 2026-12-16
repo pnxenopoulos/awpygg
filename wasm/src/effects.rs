@@ -15,6 +15,7 @@ pub struct Effects {
     bursts: Vec<Burst>,
     shots: BTreeMap<String, Vec<i32>>,
     scopes: Vec<Scope>,
+    ammo: Vec<Ammo>,
     blinds: Vec<(i32, String, f32)>,
     blasts: Vec<i32>,
     bomb_actions: Vec<BombAction>,
@@ -33,6 +34,7 @@ struct Scope {
 struct CameraKeys {
     scoped: Option<u64>,
     fov: Option<u64>,
+    weapon: Option<u64>,
     health: Option<u64>,
     controller: Option<u64>,
     steamid: Option<u64>,
@@ -44,6 +46,7 @@ impl CameraKeys {
         Self {
             scoped: pawn.resolve_field_key("m_bIsScoped"),
             fov: pawn.resolve_field_key("m_pCameraServices.m_iFOV"),
+            weapon: pawn.resolve_field_key("m_pWeaponServices.m_hActiveWeapon"),
             health: pawn.resolve_field_key("m_iHealth"),
             controller: pawn.resolve_field_key("m_hController"),
             steamid: controller.resolve_field_key("m_steamID"),
@@ -60,9 +63,104 @@ impl CameraKeys {
     }
 }
 
+// Record the two counters as sent by the demo. In particular, a reserve
+// can count spare magazines. Inferring it from shots loses partial reloads.
+#[derive(Serialize)]
+struct Ammo {
+    id: String,
+    start: i32,
+    end: i32,
+    magazine: u16,
+    reserve: u16,
+}
+
+fn ammo_classes() -> impl Iterator<Item = &'static str> {
+    awpy::weapons::weapon_classes().filter(|name| {
+        awpy::weapon_info(name).is_some_and(|info| {
+            matches!(info.slot, WeaponSlot::Primary | WeaponSlot::Secondary) || info.name == "taser"
+        })
+    })
+}
+
+#[derive(Default)]
+struct AmmoHistory {
+    fields: HashMap<i32, (Option<u64>, Option<u64>)>,
+    // Controller handles include the serial, so a reused slot starts fresh.
+    current: HashMap<u32, usize>,
+    previous_tick: Option<i32>,
+    intervals: Vec<Ammo>,
+}
+
+impl AmmoHistory {
+    fn observe(&mut self, ctx: &awpy::Context, keys: &CameraKeys) {
+        let entities = ctx.entities();
+        let tick = ctx.tick();
+        // Only the held entity may change on a shot or reload. Read the
+        // active handle even when the pawn itself has no delta this tick.
+        for (_, pawn) in entities.iter() {
+            if !pawn.active
+                || pawn.class_name.as_ref() != "CCSPlayerPawn"
+                || pawn.get_i64(keys.health) <= 0
+            {
+                continue;
+            }
+            let Some(handle) = pawn.get_handle(keys.controller) else {
+                continue;
+            };
+            let Some(weapon) = pawn
+                .get_handle(keys.weapon)
+                .and_then(|h| entities.get_by_handle(h))
+            else {
+                continue;
+            };
+            let (clip, reserve) = *self.fields.entry(weapon.class_id).or_insert_with(|| {
+                let field = |name| {
+                    ctx.serializers()
+                        .get(&weapon.class_name)?
+                        .resolve_field_key(name)
+                };
+                (field("m_iClip1"), field("m_pReserveAmmo.0"))
+            });
+            let count = |key| {
+                weapon.field_value(key)?;
+                u16::try_from(weapon.get_i64(key)).ok()
+            };
+            let (Some(magazine), Some(reserve)) = (count(clip), count(reserve)) else {
+                continue;
+            };
+            if let Some(&slot) = self.current.get(&handle) {
+                let last = &mut self.intervals[slot];
+                if Some(last.end) == self.previous_tick
+                    && last.magazine == magazine
+                    && last.reserve == reserve
+                {
+                    last.end = tick;
+                    continue;
+                }
+            }
+            let Some(owner) = entities.get_by_handle(handle) else {
+                continue;
+            };
+            let Some(name) = owner.get_string(keys.name) else {
+                continue;
+            };
+            self.current.insert(handle, self.intervals.len());
+            self.intervals.push(Ammo {
+                id: super::identity(owner.get_u64(keys.steamid), &name),
+                start: tick,
+                end: tick,
+                magazine,
+                reserve,
+            });
+        }
+        self.previous_tick = Some(tick);
+    }
+}
+
 #[derive(Default)]
 struct Cameras {
     keys: Option<CameraKeys>,
+    ammo: AmmoHistory,
     // Pawn index -> (serial, controller handle, open interval).
     active: HashMap<i32, (u32, u32, usize)>,
     scopes: Vec<Scope>,
@@ -79,6 +177,7 @@ impl Cameras {
         let keys = self
             .keys
             .get_or_insert_with(|| CameraKeys::new(pawn, controller));
+        self.ammo.observe(ctx, keys);
         let entities = ctx.entities();
         // A stationary camera need not have an update on every tick.
         // End the interval at the last valid tick, including on slot reuse.
@@ -347,14 +446,17 @@ pub fn collect(
     let mut inferno_keys = None;
     let mut cameras = Cameras::default();
     parser.run_to_end_with_events_filtered(
-        &HashSet::from([
+        &[
             "CInferno",
             "CCSTeam",
             "CCSGameRulesProxy",
             "CPlantedC4",
             "CCSPlayerPawn",
             "CCSPlayerController",
-        ]),
+        ]
+        .into_iter()
+        .chain(ammo_classes())
+        .collect(),
         |ctx, events| {
             cameras.observe(ctx);
             scoreboard.observe(ctx, events);
@@ -452,11 +554,8 @@ pub fn collect(
         }
     }
 
-    let guns: HashSet<_> = awpy::weapons::weapon_classes()
+    let guns: HashSet<_> = ammo_classes()
         .filter_map(awpy::weapon_info)
-        .filter(|w| {
-            matches!(w.slot, WeaponSlot::Primary | WeaponSlot::Secondary) || w.name == "taser"
-        })
         .map(|w| w.name)
         .collect();
     let mut shot_ticks: BTreeMap<String, Vec<i32>> = BTreeMap::new();
@@ -501,6 +600,7 @@ pub fn collect(
     Ok(Effects {
         bomb_actions,
         scopes: cameras.scopes,
+        ammo: cameras.ammo.intervals,
         blinds,
         blasts,
         plant_positions,
