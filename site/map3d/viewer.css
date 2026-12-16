@@ -162,6 +162,12 @@
   max-width: 70%;
   pointer-events: auto;
 }
+.scene-surface {
+  margin-right: auto;
+}
+.scene-tools:has(.scene-surface:not([hidden])) select:first-child {
+  max-width: 44%;
+}
 .scene-north,
 .scene-actions > * {
   display: flex;
@@ -246,6 +252,16 @@
 }
 #map-panel .scene-footer small {
   display: none;
+}
+.scene.local-scene .scene-footer,
+#map-panel .scene.local-scene .scene-footer {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.scene.local-scene .scene-footer small,
+#map-panel .scene.local-scene .scene-footer small {
+  display: block;
+  white-space: normal;
 }
 .map-mode {
   display: flex;

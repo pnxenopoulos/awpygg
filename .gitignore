@@ -1,4 +1,6 @@
 /wasm/target/
 /site/pkg/
 /dist/
+/scripts/local-cs2/bin/
+/scripts/local-cs2/obj/
 *.dem

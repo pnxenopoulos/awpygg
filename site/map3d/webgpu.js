@@ -52,7 +52,9 @@ struct Vertex {
 `;
 
 export async function webgpu(canvas, adapter, lost) {
-  const device = await adapter.requestDevice();
+  const local = !!document.querySelector('meta[name="awpy-local-cs2"]');
+  const bc = local && adapter.features.has('texture-compression-bc');
+  const device = await adapter.requestDevice({ requiredFeatures: bc ? ['texture-compression-bc'] : [] });
   device.lost.then(lost);
   const ctx = canvas.getContext('webgpu');
   const format = navigator.gpu.getPreferredCanvasFormat();
@@ -89,7 +91,8 @@ export async function webgpu(canvas, adapter, lost) {
     });
   }
   const sunGroup = bindings(sun), worldGroup = bindings(world), peopleGroup = bindings(people);
-  let color, depth, vertices, indices, players, count, previousCut;
+  let color, depth, vertices, indices, players, count, previousCut, detailed;
+  let inFlight = 0;
   function target(format) {
     return device.createTexture({
       size: [canvas.width, canvas.height], format, sampleCount: 4,
@@ -101,6 +104,26 @@ export async function webgpu(canvas, adapter, lost) {
   });
   return {
     name: 'WebGPU',
+    supportsCS2: bc,
+    get busy() { return inFlight >= 2; },
+    async loadCS2(signal, progress) {
+      const { prepareDust } = await import('./dust2.js');
+      signal.throwIfAborted();
+      const model = await prepareDust(device, format, uniforms, signal, progress);
+      if (signal.aborted) {
+        model.destroy();
+        signal.throwIfAborted();
+      }
+      detailed = model;
+      return model.triangles;
+    },
+    setCS2Mode(mode) {
+      detailed.setMode(mode);
+    },
+    unloadCS2() {
+      detailed?.destroy();
+      detailed = null;
+    },
     upload(mesh) {
       vertices?.destroy();
       indices?.destroy();
@@ -127,7 +150,7 @@ export async function webgpu(canvas, adapter, lost) {
         pass.setIndexBuffer(indices, 'uint32');
         pass.drawIndexed(count);
       }
-      if (previousCut !== scene[35]) {
+      if ((!detailed || actors.length) && previousCut !== scene[35]) {
         const pass = encoder.beginRenderPass({ colorAttachments: [], depthStencilAttachment: depthAttachment(shadow) });
         map(pass, sun, sunGroup);
         pass.end();
@@ -140,7 +163,8 @@ export async function webgpu(canvas, adapter, lost) {
         }],
         depthStencilAttachment: depthAttachment(depth.createView()),
       });
-      map(pass, world, worldGroup);
+      if (detailed) detailed.draw(pass, scene);
+      else map(pass, world, worldGroup);
       if (actors.length) {
         if (!players || players.size < actors.byteLength) {
           players?.destroy();
@@ -154,6 +178,11 @@ export async function webgpu(canvas, adapter, lost) {
       }
       pass.end();
       device.queue.submit([encoder.finish()]);
+      // Keep replay seeking responsive when a detailed frame is expensive.
+      if (detailed) {
+        inFlight++;
+        device.queue.onSubmittedWorkDone().then(() => inFlight--, () => inFlight--);
+      }
     },
   };
 }

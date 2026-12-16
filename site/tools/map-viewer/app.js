@@ -3,6 +3,7 @@ import { MapViewer } from '../../map3d/viewer.js';
 
 const viewer = new MapViewer(document.querySelector('.scene'));
 const picker = document.getElementById('map');
+window.addEventListener('hashchange', () => viewer.flyTo(location.hash.slice(1)));
 let request;
 
 async function asset(path, signal) {
@@ -30,6 +31,7 @@ async function start() {
     const { signal } = request;
     const map = picker.value;
     const url = new URL(location.href);
+    if (url.searchParams.has('map') && url.searchParams.get('map') !== map) url.hash = '';
     url.searchParams.set('map', map);
     history.replaceState(null, '', url);
     viewer.clear('Loading ' + prettyMap(map) + '…');
@@ -37,7 +39,9 @@ async function start() {
       const response = await asset('spatial/' + encodeURIComponent(map) + '.mesh.gz', signal);
       const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
       const buffer = await new Response(stream).arrayBuffer();
-      if (!signal.aborted) await viewer.load(buffer, radars[map]);
+      if (signal.aborted) return;
+      await viewer.load(buffer, radars[map], map);
+      if (!signal.aborted) viewer.flyTo(url.hash.slice(1));
     } catch (error) {
       if (!signal.aborted) viewer.status(error.message);
     }

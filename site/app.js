@@ -899,7 +899,7 @@ $('view-3d').onclick = async () => {
     mapViewer ??= new MapViewer(scene);
     if (loadedMesh !== mapMesh) {
       loadedMesh = mapMesh;
-      await mapViewer.load(mapMesh, transform);
+      await mapViewer.load(mapMesh, transform, mapKey);
     }
     updateScene();
   } catch (error) {

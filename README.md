@@ -44,6 +44,22 @@ The viewer uses WebGPU with a WebGL 2 fallback. It renders the same simplified A
 
 `make build` runs `scripts/check-map-viewer.mjs` against the packaged meshes. For a browser check, open Dust II, lower the height, enter free flight, switch to another map, then open a local demo and check POV while scrubbing the timeline.
 
+### Dust II with local CS2 assets
+
+With CS2 installed, the .NET 10 SDK and the build tools above, run `make serve-cs2`. The default path is Steam's Windows installation mounted in WSL. For a different Steam library, set the directory containing `pak01_dir.vpk` and `maps/de_dust2.vpk`.
+
+```sh
+make serve-cs2 CS2_DIR="/path/to/Counter-Strike Global Offensive/game/csgo"
+```
+
+Open [local Dust II](http://127.0.0.1:4184/tools/map-viewer/) or choose **3D** in a [local Dust II replay](http://127.0.0.1:4184/). Set `CS2_PORT` to change the port. The browser needs WebGPU and BC texture compression for **Local CS2**. The lightweight mesh stays visible while the scene loads.
+
+Use the camera menu to jump to [A site](http://127.0.0.1:4184/tools/map-viewer/?map=de_dust2#a-site), [B site](http://127.0.0.1:4184/tools/map-viewer/?map=de_dust2#b-site) or [Mid](http://127.0.0.1:4184/tools/map-viewer/?map=de_dust2#mid). **Albedo** shows unlit materials and **Lighting** isolates lighting without changing the camera. **Geometry** releases the detailed scene. Other maps and unsupported browsers use the lightweight mesh.
+
+The loopback server reads the installed packages with [ValveResourceFormat](https://github.com/ValveResourceFormat/ValveResourceFormat). It holds about 690 MiB of scene data in memory and sends it to the local browser on each load. Allow additional memory for the GPU and replay. The server serves only the built site and that scene. The static build and Git contain no extracted CS2 scene data. Stop the server with Ctrl+C. Run `make check-cs2` in a second terminal to verify the local scene and its buffers.
+
+The renderer reads the static world, material textures up to 1024 pixels per side, the HDR sky, full-resolution baked lightmaps, directional irradiance, sun shadows and light probes. It targets Dust II lighting format 8.2. Material blending, probe selection, reflections, exposure and tone mapping are approximations. Moving objects, effects and the simplified replay figures can differ from CS2. Picking and statistics still use Awpy geometry.
+
 ## GitHub Pages
 
 The workflow builds the WASM package, verifies the replay fixture, and deploys `dist/` on a push to `main` or a manual run. When enabling hosting, choose **GitHub Actions** in the repository's Pages settings, set the custom domain to `awpy.gg`, and point its DNS at GitHub Pages. The site includes a matching `CNAME` and uses relative asset URLs for both project and custom-domain hosting.

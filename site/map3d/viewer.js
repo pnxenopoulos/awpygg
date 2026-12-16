@@ -1,9 +1,18 @@
-import { decodeMesh, mapBounds, pickSurface, playerView, project, projection, sceneUniforms } from './scene.js';
+import {
+  basis, decodeMesh, mapBounds, offset, pickSurface, playerView, project, projection, radians, sceneUniforms,
+} from './scene.js';
 import { CameraControls } from './controls.js';
 import { placeLabel } from '../map-labels.js';
 import { Figures, livePlayer } from './players.js';
 import { webgpu } from './webgpu.js';
 import { webgl } from './webgl.js';
+
+// World coordinates, yaw and pitch for comparing the rendering modes.
+const dustViews = {
+  'a-site': [[1200, 2100, 290], 100, 18],
+  'b-site': [[-1440, 2210, 245], 172, 18],
+  mid: [[-510, 1070, 112], 87, 6],
+};
 
 const template = `
   <div class="scene-viewport">
@@ -12,6 +21,17 @@ const template = `
       <select aria-label="3D camera">
         <option value="orbit">Orbit</option>
         <option value="fly">Free flight</option>
+        <optgroup label="Fly to">
+          <option value="a-site">A site</option>
+          <option value="b-site">B site</option>
+          <option value="mid">Mid</option>
+        </optgroup>
+      </select>
+      <select class="scene-surface" aria-label="Map rendering" hidden>
+        <option value="cs2">Local CS2</option>
+        <option value="albedo">Albedo</option>
+        <option value="lighting">Lighting</option>
+        <option value="mesh">Geometry</option>
       </select>
       <span class="scene-north" aria-hidden="true">
         <svg viewBox="0 0 32 32"><path d="M16 2 8 26 16 21 24 26Z" fill="currentColor"/><path d="M16 2V21L24 26Z" fill="#ba7714"/></svg>
@@ -50,13 +70,19 @@ export class MapViewer {
     this.viewport = get('.scene-viewport');
     this.markers = get('.scene-markers');
     this.camera = get('select');
+    this.places = get('optgroup');
+    this.places.remove();
+    this.surface = get('.scene-surface');
+    this.surface.onchange = () => this.changeSurface();
     this.cut = get('input');
     this.height = get('output');
     this.north = get('.scene-north svg');
     this.message = get('.scene-message');
     this.help = get('.scene-footer span');
     this.info = get('small');
-    this.camera.onchange = () => this.changeCamera();
+    this.camera.onchange = () => {
+      if (!this.flyTo(this.camera.value)) this.changeCamera();
+    };
     this.cut.oninput = () => {
       this.height.textContent = this.cut.value === this.cut.max ? 'Full' : this.cut.value;
       this.redraw();
@@ -82,6 +108,7 @@ export class MapViewer {
   }
 
   clear(text) {
+    this.cancelSurface();
     this.loadId = Symbol();
     this.root.classList.add('scene-loading');
     this.bounds = this.mesh = null;
@@ -92,6 +119,7 @@ export class MapViewer {
 
   async recover(node) {
     if (this.canvas !== node) return;
+    this.cancelSurface();
     this.renderer = null;
     this.status('Switching to WebGL 2…');
     // A browser restarting its GPU process may briefly reject both contexts.
@@ -151,8 +179,9 @@ export class MapViewer {
     };
   }
 
-  async load(buffer, radar) {
+  async load(buffer, radar, map) {
     this.clear('Preparing 3D map…');
+    this.local = map === 'de_dust2' && document.querySelector('meta[name="awpy-local-cs2"]')?.content === map;
     const id = this.loadId;
     try {
       const mesh = decodeMesh(buffer);
@@ -174,11 +203,75 @@ export class MapViewer {
 
   upload() {
     this.renderer.upload(this.mesh);
-    this.info.textContent = this.renderer.name + ' · ' +
-      (this.mesh.indices.length / 3).toLocaleString('en-US') + ' triangles';
+    if (this.local) this.camera.append(this.places);
+    else this.places.remove();
+    this.root.classList.toggle('local-scene', !!this.local);
+    this.surface.hidden = !this.local;
+    this.surface.disabled = !this.renderer.supportsCS2;
+    this.surface.value = this.local && this.renderer.supportsCS2 ? 'cs2' : 'mesh';
     this.root.classList.remove('scene-loading');
     this.status('');
     this.reset();
+    this.changeSurface();
+  }
+
+  cancelSurface() {
+    this.request?.abort();
+    this.request = null;
+    this.detailedTriangles = 0;
+    this.renderer?.unloadCS2?.();
+  }
+
+  async changeSurface() {
+    if (!this.mesh || !this.renderer) return;
+    if (this.surface.value === 'mesh') {
+      this.cancelSurface();
+      this.info.textContent = this.renderer.name + ' · ' +
+        (this.mesh.indices.length / 3).toLocaleString('en-US') + ' triangles';
+      if (this.local && !this.renderer.supportsCS2)
+        this.info.textContent = 'Local textures require WebGPU with BC compression';
+      this.redraw();
+      return;
+    }
+    // All three views use the same GPU data. A selection made during the
+    // upload takes effect when it finishes without starting a second load.
+    if (this.request) return;
+    if (!this.detailedTriangles) {
+      this.request = new AbortController();
+      const { signal } = this.request;
+      const progress = (pct) => { this.info.textContent = 'Loading local Dust II · ' + pct + '%'; };
+      progress(0);
+      try {
+        const triangles = await this.renderer.loadCS2(signal, progress);
+        if (signal.aborted) return;
+        this.detailedTriangles = triangles;
+        this.request = null;
+      } catch (error) {
+        if (signal.aborted) return;
+        console.error(error);
+        this.cancelSurface();
+        this.surface.value = 'mesh';
+        this.info.textContent = 'Local textures unavailable · Showing geometry';
+        this.redraw();
+        return;
+      }
+    }
+    const mode = this.surface.value;
+    const label = { cs2: 'Baked lighting', albedo: 'Unlit materials', lighting: 'Lighting only' }[mode];
+    this.renderer.setCS2Mode(mode);
+    this.info.textContent = 'CS2 · ' + label + ' · ' + this.detailedTriangles.toLocaleString('en-US') + ' triangles';
+    this.redraw();
+  }
+
+  flyTo(place) {
+    if (!this.local || !this.bounds || !Object.hasOwn(dustViews, place)) return false;
+    const [target, yaw, pitch] = dustViews[place];
+    this.camera.value = 'fly';
+    this.cut.value = this.cut.max;
+    this.cut.oninput();
+    this.changeCamera();
+    this.controls.camera = { target: [...target], yaw: yaw * radians, pitch: pitch * radians, distance: 0 };
+    return true;
   }
 
   reset() {
@@ -277,6 +370,7 @@ export class MapViewer {
     if (!this.frame) this.frame = requestAnimationFrame((now) => {
       this.frame = 0;
       if (!this.renderer || !this.bounds) return;
+      if (this.renderer.busy) return this.redraw();
       const { clientWidth: w, clientHeight: h } = this.viewport;
       if (!w || !h) return;
       const ratio = Math.min(devicePixelRatio, 2, 4096 / Math.max(w, h));
@@ -297,8 +391,9 @@ export class MapViewer {
       const camera = pov ? playerView(player) : this.controls.camera;
       const view = projection(camera, w / h, this.bounds.span);
       this.scene.set(view);
-      this.scene.set([...camera.target, Number(!camera.distance)], 40);
-      this.scene[35] = pov ? this.bounds.high : Number(this.cut.value);
+      const eye = offset(camera.target, basis(camera.yaw, camera.pitch).forward, -camera.distance);
+      this.scene.set([...eye, Number(!camera.distance)], 40);
+      this.scene[35] = pov || this.cut.value === this.cut.max ? 1e9 : Number(this.cut.value);
       this.north.style.transform = 'rotate(' + (camera.yaw - Math.PI / 2) + 'rad)';
       if (this.controls.mode === 'orbit') this.drawLabels(view, w, h);
       const actors = this.figures.build(this.players, this.previous, this.time, player?.id, this.scene[35]);
