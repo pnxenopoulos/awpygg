@@ -42,7 +42,17 @@ const notes = releases
   .join('\n');
 
 const dist = join(root, 'dist');
-const index = await read('site/index.html');
+let index = await read('site/index.html');
+const manifest = process.env.AWPY_PACK_MANIFEST;
+if (manifest) {
+  // The Pages artifact only carries a pointer to the separately hosted packs.
+  const url = new URL(manifest, 'https://awpy.gg');
+  if (!/^(https:\/\/|\/(?!\/))/.test(manifest) || url.protocol !== 'https:' ||
+      url.username || url.password || /[\s<>"'\\]/.test(manifest))
+    throw Error('Use an HTTPS or site-relative AWPY_PACK_MANIFEST URL.');
+  const content = manifest.replaceAll('&', '&amp;');
+  index = index.replace('<head>', () => '<head>\n    <meta name="awpy-packs" content="' + content + '" />');
+}
 const changelog = await read('site/changelog.html');
 if (!index.includes('{{version}}') || !changelog.includes('{{releases}}'))
   throw Error(

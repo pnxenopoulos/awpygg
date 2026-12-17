@@ -57,6 +57,19 @@ The geometry omits visual details such as moving doors. Smoke uses layered parti
 
 `make build` checks all eleven maps. To test the viewer, open a Dust II demo, switch to 3D, lower the height, click a player and scrub the timeline. Open another demo to check that the map and camera reset.
 
+### Detailed 3D packs
+
+The [awpygg-data releases](https://github.com/pnxenopoulos/awpygg-data/releases) contain a separate pack for each supported map and one shared pack for players, weapons, arms and animations. To try a Dust II replay without a local game installation, run
+
+```sh
+python3 scripts/fetch-packs.py de_dust2
+make serve-packs PACK_DIR=wasm/target/packs
+```
+
+Open [the pack preview](http://127.0.0.1:4185/) and select **3D** in a demo. For more maps, pass additional IDs to the fetch command or use `all` to download the full set (2054.49 MiB). The script pins a catalog revision and checks SHA-256 before reusing or installing a pack. If you built the files in a sibling [awpygg-data checkout](https://github.com/pnxenopoulos/awpygg-data/blob/main/detailed/README.md), plain `make serve-packs` reads its `.work/optimized` directory. Set `PACK_PORT` to change the preview port.
+
+The pack reader needs WebGPU and BC texture compression. Opening **3D** requests only the selected map and shared models. The lightweight view remains available while loading or when a pack is missing. The browser verifies and caches compressed files by digest when storage permits. Dust II is 161.73 MiB and the shared pack is 79.19 MiB. Both can be reused across site updates. The packs target 512 px materials and 4096 px irradiance, preserve direct shadows and retain the exported animation samples losslessly. Picking and game statistics still use Awpy spatial data.
+
 ### Dust II with local CS2 assets
 
 With CS2 installed, the .NET 10 SDK and the build tools above, run `make serve-cs2`. The default path is Steam's Windows installation mounted in WSL. For a different Steam library, set the directory containing `pak01_dir.vpk` and `maps/de_dust2.vpk`.
@@ -94,4 +107,10 @@ The workflow builds the WASM package, verifies the replay fixture, and deploys `
 
 The eleven maps currently total 20.83 MiB. Cold downloads range from 0.54 MiB for Vertigo to 3.52 MiB for Inferno. The entire static artifact is about 30 MiB. [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) include a 1 GB site limit and a soft 100 GB monthly bandwidth limit. Include the rest of the site when estimating traffic.
 
-Keep the detailed local assets out of the Pages artifact. The current local Dust II scene and shared player assets alone total about 867 MiB. If distributing detailed assets becomes feasible, publish separately versioned, opt-in map and shared player packs on object storage with a CDN. Load them only on 3D selection, show the download size up front and keep the lightweight view usable during loading or on failure.
+### Hosting detailed packs
+
+The default Pages build keeps the packs out of `dist/`. To enable them, run `python3 scripts/fetch-packs.py all` and copy the verified files and `manifest.json` from `wasm/target/packs/` to a versioned directory on an HTTPS asset host. Serve the binary files unchanged and enable CORS for `https://awpy.gg`. Direct GitHub release URLs block cross-origin browser reads.
+
+Set the Actions repository variable `AWPY_PACK_MANIFEST` to that directory's full manifest URL and build the site. A root-relative URL works for same-origin hosting. The website embeds the URL only. Leave the variable empty to use the lightweight viewer. Keep the previous directory available for cached deployments when updating the catalog revision and checksum in `scripts/fetch-packs.py`.
+
+awpy.gg is an independent community project with no affiliation with Valve. Valve retains all rights to its game content.

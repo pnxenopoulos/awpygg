@@ -1,12 +1,12 @@
 import { Animator, itemName, motionHistory, viewAction } from './animation.js';
 import { livePlayer } from './players.js';
-import { local, localResources } from './local-buffers.js';
+import { sceneData, localResources } from './local-buffers.js';
 import { dustShader } from './dust2-shader.js';
 
 // These entry points share the map's scene, tangent-space normal decoding,
 // light probes and tone mapping. Geometry-only maps use the sun depth pass.
 const agentShader = dustShader + `
-@group(0) @binding(12) var<storage, read> palette: array<mat4x4f>;
+@group(0) @binding(17) var<storage, read> palette: array<mat4x4f>;
 @group(0) @binding(13) var depth: texture_depth_2d;
 @group(0) @binding(14) var pcf: sampler_comparison;
 @group(1) @binding(10) var eyeColor: texture_2d<f32>;
@@ -16,7 +16,7 @@ const agentShader = dustShader + `
 override jointCount: u32;
 
 fn skinMatrix(instance: u32, joints: vec4u, weights: vec4f) -> mat4x4f {
-  let start = ((instance >> 6u) & 255u) * jointCount;
+  let start = ((instance >> 7u) & 255u) * jointCount;
   let w = weights / dot(weights, vec4f(1));
   return palette[start + joints.x] * w.x + palette[start + joints.y] * w.y
        + palette[start + joints.z] * w.z + palette[start + joints.w] * w.w;
@@ -33,7 +33,7 @@ fn skinMatrix(instance: u32, joints: vec4u, weights: vec4f) -> mat4x4f {
   let world = skinning * vec4f(p, 1);
   let n = (skinning * vec4f(normal.xyz, 0)).xyz;
   let t = (skinning * vec4f(tangent.xyz, 0)).xyz;
-  if ((instance & 16384u) != 0u) {
+  if ((instance & 32768u) != 0u) {
     let axes = transpose(scene.view);
     let aspect = length(axes[1].xyz) / length(axes[0].xyz);
     let basis = mat3x3f(axes[3].xyz, -normalize(axes[0].xyz), normalize(axes[1].xyz));
@@ -41,14 +41,14 @@ fn skinMatrix(instance: u32, joints: vec4u, weights: vec4f) -> mat4x4f {
     // Reserve a narrow depth interval for the arms, independent of walls.
     let clip = vec4f(-q.y * 1.97 / aspect, q.z * 1.97, .001 * (q.x - .25), q.x);
     return Vertex(clip, scene.camera.xyz + basis * q, uv, basis * n, vec4f(basis * t, tangent.w),
-                  vec2f(0), vec4f(1), 0, instance & 63u);
+                  vec2f(0), vec4f(1), 0, instance & 127u);
   }
   // Project the iris around each bind-space eye center. Player meshes
   // don't use the static world's second UV pair for a lightmap.
   let center = select(eyes[0], eyes[1], p.y < 0.);
   let eyeUV = vec2f(.5) - (p.yz - center.yz) / max(.01, 2. * center.w);
   return Vertex(scene.view * world, world.xyz, uv, n, vec4f(t, tangent.w),
-                eyeUV, vec4f(1), 0, instance & 63u);
+                eyeUV, vec4f(1), 0, instance & 127u);
 }
 
 struct Surface {
@@ -106,9 +106,9 @@ const attributes = ['float32x3', 'float32x2', 'snorm8x4', 'snorm8x4', 'uint8x4',
 export async function prepareAgents(device, format, scene, shadow, sampler, signal) {
   const { upload, buffer, uniform, texture, destroy } = localResources(device);
   try {
-    const data = await (await local('players/scene', signal)).json();
+    const { scene: data, readBlock } = await sceneData('players', signal);
     if (data.version !== 2) throw Error('Incompatible player data.');
-    const { views, vertices, indices, poses } = await upload(data, 36, signal, 'players/');
+    const { views, vertices, indices, poses } = await upload(data, 36, signal, readBlock);
     function solid(r, g, b) {
       const image = texture(1, 1, 'rgba8unorm');
       device.queue.writeTexture({ texture: image }, new Uint8Array([r, g, b, 255]), {}, [1, 1]);
@@ -157,17 +157,17 @@ export async function prepareAgents(device, format, scene, shadow, sampler, sign
     const palette = buffer(matrices.byteLength, GPUBufferUsage.STORAGE);
     const shadowGroup = device.createBindGroup({
       layout: silhouette.getBindGroupLayout(0),
-      entries: entries({ 0: { buffer: scene }, 12: { buffer: palette } }),
+      entries: entries({ 0: { buffer: scene }, 17: { buffer: palette } }),
     });
     const worlds = new WeakMap();
     function bindWorld(pipeline, map) {
       const key = map ?? simple;
       if (!worlds.has(key)) {
         const g = map?.globals;
-        const lighting = g ? { 1: g[1], 3: g[3], 7: g[7], 8: g[8], 9: g[9] } : { 13: shadow, 14: sampler };
+        const lighting = g ? { 1: g[1], 3: g[3], 7: g[7], 8: g[8], 9: g[9], 12: g[12] } : { 13: shadow, 14: sampler };
         worlds.set(key, device.createBindGroup({
           layout: pipeline.getBindGroupLayout(0),
-          entries: entries({ 0: { buffer: scene }, 2: tile, 12: { buffer: palette }, ...lighting }),
+          entries: entries({ 0: { buffer: scene }, 2: tile, 17: { buffer: palette }, ...lighting }),
         }));
       }
       return worlds.get(key);
@@ -179,10 +179,10 @@ export async function prepareAgents(device, format, scene, shadow, sampler, sign
         const effects = timeline?.effects;
         const visible = [], view = [], flares = [];
         let slots = 0;
-        // Low six bits select a light probe. Bit 14 selects the POV projection.
+        // Low seven bits select a light probe. Bit 15 selects the POV projection.
         function add(draws, p, firstPerson = false) {
           const probe = map?.probeAt({ x: p.x, y: p.y, z: p.z + 32 }) ?? 0;
-          const instance = (firstPerson ? 16384 : 0) + slots++ * 64 + probe;
+          const instance = (firstPerson ? 32768 : 0) + slots++ * 128 + probe;
           (firstPerson ? view : visible).push({ draws, instance, p });
         }
         for (const p of players) {

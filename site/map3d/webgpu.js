@@ -54,9 +54,14 @@ struct Vertex {
 `;
 
 export async function webgpu(canvas, adapter, lost) {
-  const local = !!document.querySelector('meta[name="awpy-local-cs2"]');
-  const bc = local && adapter.features.has('texture-compression-bc');
-  const device = await adapter.requestDevice({ requiredFeatures: bc ? ['texture-compression-bc'] : [] });
+  const packs = !!document.querySelector('meta[name="awpy-packs"]');
+  const configured = packs || !!document.querySelector('meta[name="awpy-local-cs2"]');
+  const bc = configured && adapter.features.has('texture-compression-bc');
+  // Several maps exceed the default 256 MiB vertex buffer limit.
+  const requiredLimits = bc && packs ? {
+    maxBufferSize: Math.min(adapter.limits.maxBufferSize, 384 * 2 ** 20),
+  } : {};
+  const device = await adapter.requestDevice({ requiredFeatures: bc ? ['texture-compression-bc'] : [], requiredLimits });
   device.lost.then(lost);
   const ctx = canvas.getContext('webgpu');
   const format = navigator.gpu.getPreferredCanvasFormat();
@@ -123,10 +128,10 @@ export async function webgpu(canvas, adapter, lost) {
       agents?.destroy();
       agents = null;
     },
-    async loadCS2(signal, progress) {
+    async loadCS2(signal, progress, map = 'de_dust2') {
       const { prepareDust } = await import('./dust2.js');
       signal.throwIfAborted();
-      const model = await prepareDust(device, format, uniforms, shadow, sampler, signal, progress);
+      const model = await prepareDust(device, format, uniforms, shadow, sampler, signal, progress, map);
       if (signal.aborted) {
         model.destroy();
         signal.throwIfAborted();

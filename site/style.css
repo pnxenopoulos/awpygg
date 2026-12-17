@@ -2595,3 +2595,12 @@ dialog::backdrop {
   margin-top: 8px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
 }
+.community-note {
+  margin-top: 30px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.55;
+  text-wrap: pretty;
+}

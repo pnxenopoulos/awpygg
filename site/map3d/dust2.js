@@ -1,4 +1,4 @@
-import { local, localResources } from './local-buffers.js';
+import { sceneData, localResources } from './local-buffers.js';
 import { projection } from './scene.js';
 import { dustShader } from './dust2-shader.js';
 
@@ -23,7 +23,7 @@ function visible(frustum, box) {
     x * box[x < 0 ? 0 : 3] + y * box[y < 0 ? 1 : 4] + z * box[z < 0 ? 2 : 5] + d >= 0);
 }
 
-export async function prepareDust(device, format, scene, shadow, sampler, signal, progress) {
+export async function prepareDust(device, format, scene, shadow, sampler, signal, progress, map) {
   const { uniform, texture, upload, destroy } = localResources(device);
   function solid(...pixel) {
     const image = texture(1, 1, 'rgba8unorm');
@@ -32,7 +32,7 @@ export async function prepareDust(device, format, scene, shadow, sampler, signal
   }
 
   try {
-    const data = await (await local('scene', signal)).json();
+    const { scene: data, readBlock, uploadProgress } = await sceneData(map, signal, progress);
     if (data.version !== 1) throw Error('Incompatible local CS2 reader.');
     const module = device.createShaderModule({ code: dustShader });
     const sky = await device.createRenderPipelineAsync({
@@ -63,7 +63,7 @@ export async function prepareDust(device, format, scene, shadow, sampler, signal
     });
     const [single, double] = await Promise.all([surface('back'), surface('none')]);
     const { materials, sun } = data;
-    const { vertices, indices, views } = await upload(data, vertexStride, signal, '', progress);
+    const { vertices, indices, views, extraLight } = await upload(data, vertexStride, signal, readBlock, uploadProgress);
     const bind = (pipeline, group, entries) => device.createBindGroup({
       layout: pipeline.getBindGroupLayout(group),
       entries: entries.map((resource, binding) => ({ binding, resource })),
@@ -80,8 +80,12 @@ export async function prepareDust(device, format, scene, shadow, sampler, signal
         { binding: 16, resource: uniform([data.skyExposure]) },
       ],
     });
-    const probes = new Float32Array(64 * 16);
-    probes.set(data.probes.flat());
+    const probes = new Float32Array(128 * 28);
+    const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+    data.probes.forEach((probe, i) => {
+      probes.set(probe, 28 * i);
+      probes.set(data.worldToProbe?.[i] ?? identity, 28 * i + 16);
+    });
     const globals = [
       { buffer: scene }, lighting,
       device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear',
@@ -89,6 +93,7 @@ export async function prepareDust(device, format, scene, shadow, sampler, signal
       atlas,
       ...data.lightmaps.map((id) => views[id]),
       views[data.probeLight], views[data.probeShadow], uniform(probes), shadow, sampler,
+      extraLight ?? views[data.probeLight],
     ];
     const worlds = new Map([single, double].map((p) => [p, bind(p, 0, globals)]));
     const white = solid(255, 255, 255, 255), black = solid(0, 0, 0, 255), flat = solid(128, 128, 255, 255);
@@ -123,8 +128,14 @@ export async function prepareDust(device, format, scene, shadow, sampler, signal
         return projection({ target, yaw: Math.atan2(-y, -x), pitch: Math.asin(z), distance: 2 * span }, 1, span, true);
       },
       probeAt({ x, y, z }) {
-        const i = data.probes.findIndex((p) => x >= p[0] && y >= p[1] && z >= p[2] &&
-          x <= p[4] && y <= p[5] && z <= p[6]);
+        const i = data.probes.findIndex((p, index) => {
+          for (let axis = 0; axis < 3; axis++) {
+            const k = index * 28 + 16 + axis * 4;
+            const pos = probes[k] * x + probes[k + 1] * y + probes[k + 2] * z + probes[k + 3];
+            if (pos < p[axis] || pos > p[axis + 4]) return false;
+          }
+          return true;
+        });
         return i < 0 ? data.probes.length - 1 : i;
       },
       destroy,

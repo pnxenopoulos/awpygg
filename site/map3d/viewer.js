@@ -40,7 +40,7 @@ const template = `
         </button>
       </div>
     </div>
-    <progress class="scene-progress" aria-label="Loading local Dust II textures" max="100" hidden></progress>
+    <progress class="scene-progress" aria-label="Loading 3D map textures" max="100" hidden></progress>
     <p class="scene-message" role="status" hidden></p>
   </div>
 `;
@@ -171,7 +171,9 @@ export class MapViewer {
 
   async load(buffer, radar, map) {
     this.clear('Preparing 3D map…');
-    this.local = map === 'de_dust2' && document.querySelector('meta[name="awpy-local-cs2"]')?.content === map;
+    this.mapName = map;
+    this.detailed = !!document.querySelector('meta[name="awpy-packs"]') ||
+      (map === 'de_dust2' && document.querySelector('meta[name="awpy-local-cs2"]')?.content === map);
     const id = this.loadId;
     try {
       const mesh = decodeMesh(buffer);
@@ -197,7 +199,7 @@ export class MapViewer {
     this.root.classList.remove('scene-loading');
     this.status('');
     this.reset();
-    if (this.local && this.renderer.supportsCS2) this.loadSurface();
+    if (this.detailed && this.renderer.supportsCS2) this.loadSurface();
     if (this.renderer.supportsCS2) this.loadPlayers();
   }
 
@@ -236,13 +238,13 @@ export class MapViewer {
     this.progress.value = 0;
     this.progress.hidden = false;
     try {
-      await this.renderer.loadCS2(signal, (pct) => { this.progress.value = pct; });
+      await this.renderer.loadCS2(signal, (pct) => { this.progress.value = pct; }, this.mapName);
       if (signal.aborted) return;
       this.request = null;
       this.progress.hidden = true;
     } catch (error) {
       if (signal.aborted) return;
-      console.warn('Local textures unavailable. Showing geometry.', error);
+      console.warn('Map textures unavailable. Showing geometry.', error);
       this.cancelSurface();
     }
     this.redraw();

@@ -31,12 +31,16 @@ struct Probe {
   high: vec4f,
   size: vec4f,
   offset: vec4f,
+  rowX: vec4f,
+  rowY: vec4f,
+  rowZ: vec4f,
 }
 @group(0) @binding(7) var probeLight: texture_2d_array<f32>;
 @group(0) @binding(8) var probeShadow: texture_2d_array<f32>;
-@group(0) @binding(9) var<uniform> probes: array<Probe, 64>;
+@group(0) @binding(9) var<uniform> probes: array<Probe, 128>;
 @group(0) @binding(10) var playerDepth: texture_depth_2d;
 @group(0) @binding(11) var playerCompare: sampler_comparison;
+@group(0) @binding(12) var extraLight: texture_2d_array<f32>;
 @group(0) @binding(15) var sky: texture_cube<f32>;
 @group(0) @binding(16) var<uniform> skyExposure: f32;
 @group(1) @binding(0) var<uniform> mat: Material;
@@ -94,24 +98,40 @@ struct Vertex {
     vec4f(pow(tint.rgb, vec3f(2.2)), tint.w), weights.x, probe);
 }
 
+// Large volumes use two HDR arrays and a two-column shadow array.
+fn probeSlice(uv: vec2f, slice: i32, shadow: bool) -> vec4f {
+  let depth = i32(textureNumLayers(probeLight));
+  if (shadow) {
+    if (slice >= depth) {
+      return textureSampleLevel(probeShadow, atlas, uv + vec2f(.5, 0.), slice - depth, 0.);
+    }
+    return textureSampleLevel(probeShadow, atlas, uv, slice, 0.);
+  }
+  if (slice >= depth) {
+    return textureSampleLevel(extraLight, atlas, uv, slice - depth, 0.);
+  }
+  return textureSampleLevel(probeLight, atlas, uv, slice, 0.);
+}
+
 // The hardware filters within each slice. Interpolate the final axis here.
-fn volume(image: texture_2d_array<f32>, uv: vec2f, z: f32) -> vec4f {
+fn volume(uv: vec2f, z: f32, shadow: bool) -> vec4f {
   let slice = i32(floor(z));
-  return mix(textureSampleLevel(image, atlas, uv, slice, 0.),
-             textureSampleLevel(image, atlas, uv, slice + 1, 0.), fract(z));
+  return mix(probeSlice(uv, slice, shadow), probeSlice(uv, slice + 1, shadow), fract(z));
 }
 
 fn probeLighting(p: Probe, pos: vec3f, normal: vec3f) -> vec4f {
-  let unit = (pos - p.low.xyz) / (p.high.xyz - p.low.xyz);
+  let world = vec4f(pos, 1.);
+  let point = vec3f(dot(p.rowX, world), dot(p.rowY, world), dot(p.rowZ, world));
+  let unit = (point - p.low.xyz) / (p.high.xyz - p.low.xyz);
   let voxel = p.offset.xyz + clamp(unit * p.size.xyz, vec3f(.5), p.size.xyz - vec3f(.5));
   let uv = voxel.xy / vec2f(textureDimensions(probeShadow));
   let z = voxel.z - .5;
-  let shadow = volume(probeShadow, uv, z)[u32(sun.direction.w)];
+  let shadow = volume(uv, z, true)[u32(sun.direction.w)];
   var ambient = vec3f(0.);
   for (var axis = 0; axis < 3; axis++) {
     let side = f32(axis) + select(0., 3., normal[axis] < 0.);
-    let sampleUV = vec2f(uv.x, (uv.y + side) / 6.);
-    ambient += volume(probeLight, sampleUV, z).rgb * normal[axis] * normal[axis];
+    let sampleUV = vec2f(voxel.x / f32(textureDimensions(probeLight).x), (uv.y + side) / 6.);
+    ambient += volume(sampleUV, z, false).rgb * normal[axis] * normal[axis];
   }
   return vec4f(ambient, 1. - shadow);
 }
