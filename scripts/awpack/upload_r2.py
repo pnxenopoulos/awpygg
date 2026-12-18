@@ -6,10 +6,13 @@
 import argparse
 from getpass import getpass
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
 import re
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 from verify import MAPS, require
 
@@ -49,15 +52,64 @@ def plan(directory, only=None):
     return objects
 
 
+def token_keys(account, token):
+    """Resolve an R2 token to its S3 access key ID and secret in memory."""
+    require(token and token.isascii() and token.isprintable() and " " not in token,
+            "Set CLOUDFLARE_API_TOKEN to the raw token value.")
+    account_path = f"accounts/{account}"
+    # Older tokens lack an ownership prefix. Only try the other endpoint
+    # when Cloudflare rejects the first verification request.
+    if token.startswith("cfat_"):
+        paths = [account_path]
+    elif token.startswith("cfut_"):
+        paths = ["user"]
+    else:
+        paths = [account_path, "user"]
+
+    for path in paths:
+        request = Request(f"https://api.cloudflare.com/client/v4/{path}/tokens/verify")
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+        try:
+            with urlopen(request, timeout=15) as response:
+                data = json.load(response)
+        except HTTPError as error:
+            error.close()
+            if error.code in (400, 401, 403, 404):
+                continue
+            raise ValueError(f"Cloudflare token verification failed (HTTP {error.code}).") from None
+        except (OSError, HTTPException, ValueError):
+            raise ValueError("Could not contact Cloudflare or read its token verification response.") from None
+        if not isinstance(data, dict) or data.get("success") is not True:
+            continue
+        result = data.get("result")
+        require(isinstance(result, dict) and result.get("status") == "active",
+                "Cloudflare did not confirm that the API token is active.")
+        key_id = result.get("id")
+        require(isinstance(key_id, str) and re.fullmatch(r"[a-fA-F0-9]{32}", key_id),
+                "Cloudflare returned an invalid token ID.")
+        # https://developers.cloudflare.com/r2/api/tokens/#get-s3-api-credentials-from-an-api-token
+        return key_id, hashlib.sha256(token.encode()).hexdigest()
+    raise ValueError("Cloudflare rejected the token. Check CLOUDFLARE_API_TOKEN and R2_ACCOUNT_ID.")
+
+
+def credentials():
+    account = (os.getenv("R2_ACCOUNT_ID") or input("Cloudflare account ID: ")).strip()
+    require(re.fullmatch(r"[a-fA-F0-9]{32}", account), "Expected the 32-character Cloudflare account ID")
+    token = os.getenv("CLOUDFLARE_API_TOKEN")
+    if token:
+        access, secret = token_keys(account, token.strip())
+        return account, access, secret
+    access = os.getenv("R2_ACCESS_KEY_ID") or getpass("R2 Access Key ID: ").strip()
+    secret = os.getenv("R2_SECRET_ACCESS_KEY") or getpass("R2 Secret Access Key: ").strip()
+    require(access and secret, "R2 access keys are required")
+    return account, access, secret
+
+
 def client():
     import boto3
     from botocore.config import Config
 
-    account = os.getenv("R2_ACCOUNT_ID") or input("Cloudflare account ID: ").strip()
-    require(re.fullmatch(r"[a-fA-F0-9]{32}", account), "Expected the 32-character Cloudflare account ID")
-    access = os.getenv("R2_ACCESS_KEY_ID") or getpass("R2 Access Key ID: ").strip()
-    secret = os.getenv("R2_SECRET_ACCESS_KEY") or getpass("R2 Secret Access Key: ").strip()
-    require(access and secret, "R2 access keys are required")
+    account, access, secret = credentials()
     return boto3.client("s3", endpoint_url=f"https://{account}.r2.cloudflarestorage.com",
                         region_name="auto", aws_access_key_id=access, aws_secret_access_key=secret,
                         config=Config(request_checksum_calculation="when_required",
@@ -105,7 +157,11 @@ if __name__ == "__main__":
     objects = plan(args.directory, args.map)
     print(f"Verified {len(objects) - 1} packs ({sum(o[2] for o in objects) / 2**20:.2f} MiB)")
     if args.bucket:
-        upload(client(), args.bucket, objects)
+        try:
+            s3 = client()
+        except ValueError as error:
+            parser.error(str(error))
+        upload(s3, args.bucket, objects)
     else:
         print("Local check only. No upload requested.")
     print("Manifest path /" + objects[-1][0])

@@ -73,6 +73,17 @@ python3 scripts/awpack/verify.py "$out" --map de_dust2
 
 This step is optional. Use [uv](https://docs.astral.sh/uv/) to run [upload_r2.py](upload_r2.py). Omit `--bucket` for a local check. Replace `awpygg-assets` with the name of your existing bucket in the default R2 jurisdiction.
 
+Create an [R2 API token](https://developers.cloudflare.com/r2/api/tokens/) with **Object Read & Write** access scoped to the bucket. Set these two variables in Bash or WSL. Paste the raw token value at the hidden prompt.
+
+```bash
+export R2_ACCOUNT_ID="your-32-character-cloudflare-account-id"
+read -rsp "Cloudflare API token: " CLOUDFLARE_API_TOKEN
+echo
+export CLOUDFLARE_API_TOKEN
+```
+
+The uploader verifies the account or user token with Cloudflare and [derives the S3 credentials](https://developers.cloudflare.com/r2/api/tokens/#get-s3-api-credentials-from-an-api-token) in memory. A local check skips authentication.
+
 ```sh
 # Local check of the Dust II build
 uv run scripts/awpack/upload_r2.py scripts/awpack/out/de_dust2 --map de_dust2
@@ -84,7 +95,7 @@ uv run scripts/awpack/upload_r2.py scripts/awpack/out/de_dust2 --map de_dust2 --
 uv run scripts/awpack/upload_r2.py scripts/awpack/out/all --bucket awpygg-assets
 ```
 
-The uploader prompts for a Cloudflare account ID and an [R2 access key pair](https://developers.cloudflare.com/r2/api/tokens/) with Object Read & Write access scoped to the bucket. It also accepts `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from the environment. Keep these credentials out of the site.
+Run `unset CLOUDFLARE_API_TOKEN` when finished. A supplied token takes precedence over the S3 keys. With the token unset, the uploader still accepts `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` or prompts for them. Keep credentials out of Git and the website.
 
 Files go under `v2/<ClientVersion>/`. The uploader skips matching objects, stops on conflicts and writes the manifest last. A single-map upload creates `de_dust2.manifest.json` for Dust II. The full upload writes `manifest.json` in the same directory. The script prints the exact path.
 
