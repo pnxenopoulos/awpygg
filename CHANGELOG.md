@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 — 2026-12-17
+
+- Choose 3D in Tactical map to explore Ancient, Anubis, Cache, Cbble, Dust II, Inferno, Mirage, Nuke, Overpass, Train and Vertigo. Fly around the map, adjust the cutaway height or click a player in the scene, roster or minimap to follow their view.
+- On browsers with WebGPU and BC texture compression, download detailed maps with baked lighting, animated players and first-person weapons. The prompt shows the size of missing files. You can cancel and keep using basic 3D. The browser reuses cached files across demos and shares the player pack across maps.
+- Follow a player to see their health, armor, inventory and scoped view. The roster and first-person display show magazine and reserve ammo when recorded. WebGPU replays also show smoke, fire, weapon effects and the planted bomb.
+- Use the fan icon to toggle field of view cones on Radar and the 3D minimap. Cones narrow when players scope in. Clicking a player in Radar still opens their stats.
+- Stats and CSV exports now include headshot kills and headshot percentage for the full match and each side.
+
 ## 0.7.0 — 2026-12-14
 
 - Swings now lists every kill and bomb plant. Choose a player to review their kills, deaths and plants together or filter by event and round. All events also includes damage and round endings.

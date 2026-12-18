@@ -17,7 +17,7 @@ export class Frames {
         decoder.decode(new Uint8Array(buffer, offset, dictSize)),
       );
       dict.rowBytes ??= LEGACY_ROW_BYTES;
-      if (![LEGACY_ROW_BYTES, 30, 34, 36].includes(dict.rowBytes))
+      if (![LEGACY_ROW_BYTES, 30, 34, 36, 38].includes(dict.rowBytes))
         throw Error('Unsupported player frame format.');
       offset += dictSize;
       const end = offset + bytes;
@@ -70,6 +70,37 @@ export class Frames {
     };
   }
 
+  // Only the followed player needs the additional inventory history. Each
+  // chunk starts with its own player slots and initial equipment snapshot.
+  inventoryAt(index, id) {
+    const dict = this.chunks.findLast((chunk) => chunk.start <= index);
+    if (!dict.inventories) return '';
+    const slot = dict.players.findIndex((p) => p.id === id);
+    return dict.inventories[slot]?.findLast(([tick]) => tick <= this.ticks[index])?.[1] ?? '';
+  }
+
+  // Look back only through the current animation window. This avoids decoding
+  // every player's whole loadout for each preceding tick during a POV seek.
+  actionStart(index, lo, player, windowTicks) {
+    for (let i = index - 1; i >= lo && this.ticks[index] - this.ticks[i] <= windowTicks; i--) {
+      const dict = this.chunks.findLast((chunk) => chunk.start <= i);
+      let offset = this.offsets[i];
+      const count = this.data.getUint16(offset, true);
+      offset += 2;
+      let active;
+      for (let n = 0; n < count; n++, offset += dict.rowBytes) {
+        if (dict.players[this.data.getUint16(offset, true)].id === player.id && this.data.getUint8(offset + 3)) {
+          active = dict.weapons[this.data.getUint16(offset + 22, true)];
+          if (player.reloading && !(this.data.getUint8(offset + 5) & 128)) return this.ticks[i + 1];
+          break;
+        }
+      }
+      if (!active) break;
+      if (active !== player.weapon) return this.ticks[i + 1];
+    }
+    return -Infinity;
+  }
+
   read(index) {
     const view = this.data;
     const dict = this.chunks.findLast((chunk) => chunk.start <= index);
@@ -97,7 +128,12 @@ export class Frames {
         x: coordinate(offset + 6),
         y: coordinate(offset + 10),
         z: coordinate(offset + 14),
-        yaw: view.getInt16(offset + 18, true),
+        yaw: view.getInt16(offset + 18, true) / (dict.rowBytes >= 38 ? 100 : 1),
+        pitch: dict.rowBytes >= 38 ? view.getInt16(offset + 36, true) / 100 : 0,
+        crouched: Boolean(view.getUint8(offset + 5) & 16),
+        walking: Boolean(view.getUint8(offset + 5) & 32),
+        airborne: Boolean(view.getUint8(offset + 5) & 64),
+        reloading: Boolean(view.getUint8(offset + 5) & 128),
         money: view.getUint16(offset + 20, true),
         weapon: dict.weapons[view.getUint16(offset + 22, true)],
         primary: hasModelFields

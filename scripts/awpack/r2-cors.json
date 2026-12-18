@@ -1,0 +1,11 @@
+[
+  {
+    "AllowedOrigins": [
+      "https://awpy.gg"
+    ],
+    "AllowedMethods": [
+      "GET",
+      "HEAD"
+    ]
+  }
+]

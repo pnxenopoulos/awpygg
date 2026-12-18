@@ -21,8 +21,8 @@ export const grenadePaths = {
   molotov: { label: 'Fire', color: '#ff7373' },
   decoy: { label: 'Decoy', color: '#c696ff' },
 };
-export const tools = ['pen', 'arrow', 'circle', ...Object.keys(grenadePaths)];
-export const widths = [3, 6, 11];
+const tools = ['pen', 'arrow', 'circle', ...Object.keys(grenadePaths)];
+const widths = [3, 6, 11];
 const alphabet =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 

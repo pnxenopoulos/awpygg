@@ -84,6 +84,7 @@ pub struct RoundPlayer {
     name: String,
     side: u8,
     kills: i32,
+    headshot_kills: i32,
     deaths: i32,
     assists: i32,
     trades: i32,
@@ -185,6 +186,7 @@ pub fn by_round(
             ) {
                 if let Some(row) = rows.get_mut(&p.steamid) {
                     row.kills = p.kills;
+                    row.headshot_kills = p.headshot_kills;
                     row.deaths = p.deaths;
                     row.assists = p.assists;
                     row.damage = p.adr as i32;

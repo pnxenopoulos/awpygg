@@ -91,7 +91,7 @@ impl Demo {
         let mut observations = postplant::Observations::new(inputs.rounds(), &data.bomb);
         let mut scoreboard = scoreboard::Scoreboard::new(inputs.rounds());
         report_progress("utility", 0);
-        let effects = effects::collect(&parser, &data.shots, &mut scoreboard, &mut observations)
+        let effects = effects::collect(&parser, data, &mut scoreboard, &mut observations)
             .map_err(|e| e.to_string())?;
         let bounded = postplant::bound_rounds(inputs.rounds(), &data.bomb, &observations.blasts);
         let rounds = bounded.as_slice();
@@ -172,7 +172,7 @@ impl Demo {
             scoreboard: scoreboard::Scoreboard,
         }
         serde_json::to_string(&ReplayIndex {
-            version: 12,
+            version: 13,
             postplant,
             map: header.map_name,
             rate: interval.recip(),
@@ -279,6 +279,8 @@ fn decode(
 #[derive(Default)]
 struct Chunk {
     players: Vec<Player>,
+    // Per player, store only changes to the complete carried item list.
+    inventories: Vec<Vec<(i32, String)>>,
     ids: HashMap<u64, u16>,
     bots: HashMap<String, u16>,
     #[cfg(target_arch = "wasm32")]
@@ -304,9 +306,10 @@ impl Chunk {
 
     fn finish(mut self, out: &mut Vec<u8>) -> Result<(), String> {
         self.close_tick();
-        let dict = serde_json::to_vec(
-            &serde_json::json!({"rowBytes":36,"players":self.players,"weapons":self.weapons}),
-        )
+        let dict = serde_json::to_vec(&serde_json::json!({
+            "rowBytes": 38, "players": self.players, "weapons": self.weapons,
+            "inventories": self.inventories,
+        }))
         .map_err(|e| e.to_string())?;
         let size = self.blocks.iter().map(Vec::len).sum::<usize>() + self.bytes.len();
         out.reserve_exact(8 + dict.len() + size);
@@ -383,6 +386,7 @@ impl Extend<PlayerState> for Chunk {
                     id: identity(s.steamid, &name),
                     name,
                 });
+                self.inventories.push(Vec::new());
                 slot
             };
             let mut weapon_id = |name| {
@@ -402,14 +406,21 @@ impl Extend<PlayerState> for Chunk {
                 u8::from(s.has_bomb)
                     | (u8::from(s.has_defuser) << 1)
                     | (u8::from(s.has_helmet) << 2)
-                    | (u8::from(s.is_defusing) << 3),
+                    | (u8::from(s.is_defusing) << 3)
+                    | (u8::from(s.is_crouched) << 4)
+                    | (u8::from(s.is_walking) << 5)
+                    | (u8::from(s.is_jumping) << 6)
+                    | (u8::from(s.is_reloading == Some(true)) << 7),
             );
             // Retain the snapshot precision for the model's 3D bomb distances.
             for axis in [s.x, s.y, s.z] {
                 self.bytes
                     .extend(axis.unwrap_or(i32::MIN as f32).to_le_bytes());
             }
-            self.bytes.extend((s.yaw.round() as i16).to_le_bytes());
+            // Keep sub-degree view angles without adding floats to every tick.
+            let yaw = (s.yaw + 180.0).rem_euclid(360.0) - 180.0;
+            self.bytes
+                .extend(((yaw * 100.0).round() as i16).to_le_bytes());
             self.bytes
                 .extend((s.money.clamp(0, 65535) as u16).to_le_bytes());
             self.bytes.extend(active.to_le_bytes());
@@ -438,6 +449,16 @@ impl Extend<PlayerState> for Chunk {
                 .extend((s.equipment_value.clamp(0, 65535) as u16).to_le_bytes());
             self.bytes
                 .extend(weapon_id(s.secondary_weapon.unwrap_or("")).to_le_bytes());
+            self.bytes
+                .extend(((s.pitch * 100.0).round() as i16).to_le_bytes());
+            let changes = &mut self.inventories[slot as usize];
+            if s.health > 0
+                && changes
+                    .last()
+                    .is_none_or(|(_, items)| *items != s.inventory)
+            {
+                changes.push((s.tick, s.inventory));
+            }
             self.count += 1;
         }
     }
@@ -463,6 +484,14 @@ mod tests {
                     side: Some("terrorist"),
                     name: Some(name.into()),
                     steamid: id,
+                    health: 100,
+                    inventory: if tick < 20 { "knife" } else { "knife,glock" }.into(),
+                    yaw: 270.25,
+                    pitch: -13.75,
+                    is_crouched: true,
+                    is_walking: true,
+                    is_jumping: true,
+                    is_reloading: Some(true),
                     ..PlayerState::default()
                 }]);
             }
@@ -477,14 +506,22 @@ mod tests {
         assert_eq!(dict["players"][0]["id"], "42");
         assert_eq!(dict["players"][1]["id"], "bot/bot A");
         assert_eq!(dict["players"][2]["id"], "bot/bot B");
+        assert_eq!(
+            dict["inventories"][0],
+            serde_json::json!([[0, "knife"], [20, "knife,glock"]])
+        );
         let frames = &out[8 + dict_len..];
         assert_eq!(data_len, frames.len());
-        let width = 6 + 3 * 36;
+        assert_eq!(dict["rowBytes"], 38);
+        let width = 6 + 3 * 38;
         assert_eq!(frames.len(), ticks as usize * width);
         for (i, row) in frames.chunks_exact(width).enumerate() {
             assert_eq!(&row[..4], &(i as i32).to_le_bytes());
             assert_eq!(&row[4..6], &3_u16.to_le_bytes());
-            for (slot, player) in row[6..].chunks_exact(36).enumerate() {
+            for (slot, player) in row[6..].chunks_exact(38).enumerate() {
+                assert_eq!(player[5] & 240, 240);
+                assert_eq!(&player[18..20], &(-8975_i16).to_le_bytes());
+                assert_eq!(&player[36..38], &(-1375_i16).to_le_bytes());
                 assert_eq!(&player[..2], &(slot as u16).to_le_bytes());
             }
         }

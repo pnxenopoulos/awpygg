@@ -16,11 +16,16 @@ import {
   roundProbabilities,
 } from './win-probability.js';
 import { filterSwings, matchPlayerStats, swingRoster } from './player-stats.js';
-import { StatsTable, formatPlayerStat, wpaField } from './stats-table.js';
+import {
+  StatsTable,
+  formatPlayerStat,
+  headshotFields,
+  wpaField,
+} from './stats-table.js';
 import { attachTooltip } from './tooltip.js';
 import { Radar } from './radar.js';
 import { RoundEffects } from './effects.js';
-import { grenadeKinds, itemName, itemUrl } from './equipment.js';
+import { grenadeKinds, itemName, itemUrl, updateAmmo } from './equipment.js';
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
@@ -76,11 +81,11 @@ let currentPlayers = [],
   playerRows = new Map(),
   teamRows = new Map();
 const radar = new Radar($('canvas'), (id) => selectPlayer(id));
+const scene = $('replay-3d');
+let mapViewer, mapMesh, loadedMesh, sceneLoad;
 const round = () => rounds[roundIndex];
 const currentTick = () => frames.ticks[frameIndex];
 const rate = () => metadata.rate || 64;
-const shortTeam = (name) =>
-  ({ 'B8 Esports': 'B8', 'Team Vitality': 'Vitality' })[name] ?? name;
 const outcome = (r) => reasons[r.reason] ?? r.reason_name.replaceAll('_', ' ');
 const toolButtons = ['play', 'next', 'previous', 'seek', 'speed'];
 toolButtons.forEach((id) => ($(id).disabled = true));
@@ -149,7 +154,7 @@ function loadProbabilityModel(kind) {
   return modelRequests.get(kind);
 }
 
-async function showMatch(meta, buffer, fileName, token) {
+async function showMatch(meta, buffer, mesh, fileName, token) {
   const [maps, model, endings] = await Promise.all([
     mapCatalog,
     loadProbabilityModel('win'),
@@ -176,6 +181,11 @@ async function showMatch(meta, buffer, fileName, token) {
     .replace(/\.vpk$/i, '');
   const knownMap = Object.hasOwn(maps, mapKey);
   transform = knownMap ? maps[mapKey] : frames.worldTransform();
+  mapMesh = mesh;
+  loadedMesh = null;
+  mapViewer?.clear('');
+  document.querySelector('.map-mode').hidden = !mesh?.byteLength;
+  setMapView(false);
   $('floor').hidden = !transform?.verticalsections?.lower;
   $('floor').value = 'upper';
   radar.sites = observedSites(meta.events);
@@ -205,7 +215,7 @@ async function showMatch(meta, buffer, fileName, token) {
     winModel,
     mapKey,
   );
-  const names = matchScore.names.map(shortTeam);
+  const { names } = matchScore;
   statsTable.setMatch(names, playerStats.teams);
   $('spatial-note').hidden =
     meta.plantSupportAvailable !== false ||
@@ -260,7 +270,7 @@ async function showMatch(meta, buffer, fileName, token) {
 
 function buildRoundList() {
   const nav = $('round-list');
-  const names = matchScore.names.map(shortTeam);
+  const { names } = matchScore;
   const namedScore = (score) =>
     names[0] + ' ' + score.join('–') + ' ' + names[1];
   function heading(label, detail) {
@@ -535,7 +545,10 @@ function buildRoster() {
 }
 function makePlayer(p) {
   const button = el('button', 'player');
-  button.onclick = () => selectPlayer(p.id);
+  button.onclick = () => {
+    if (scene.hidden) selectPlayer(p.id);
+    else open3D(p.id);
+  };
   const name = el('span', 'name', p.name),
     money = el('small'),
     gun = el('img', 'gun'),
@@ -547,6 +560,7 @@ function makePlayer(p) {
   gun.onerror = () => {
     gun.hidden = true;
   };
+  const ammo = el('span', 'ammo');
   const gear = el('span', 'gear');
   const armor = el('span', 'armor'),
     armorValue = el('span');
@@ -557,11 +571,12 @@ function makePlayer(p) {
   gear.append(money, armor, helmet, carried, nades);
   bar.append(fill);
   hp.append(number, bar);
-  button.append(name, gun, hp, gear);
+  button.append(name, gun, ammo, hp, gear);
   return {
     button,
     money,
     gun,
+    ammo,
     number,
     fill,
     armor,
@@ -632,6 +647,7 @@ const statFields = [
   ['adr', 'ADR', 'Average damage per round'],
   ['kast', 'KAST', 'Rounds with a kill, assist, survival or traded death'],
   wpaField,
+  ...headshotFields,
 ];
 function showPlayerSummary(player) {
   $('player-summary').hidden = !player;
@@ -662,6 +678,7 @@ function selectPlayer(id) {
   showPlayerSummary(player);
   renderRoster(currentPlayers);
   radar.update(currentPlayers, selected);
+  updateScene();
   if (selected) {
     $('back-players').focus({ preventScroll: true });
     if (matchMedia('(max-width: 840px)').matches)
@@ -671,6 +688,8 @@ function selectPlayer(id) {
 }
 $('back-players').onclick = () => selectPlayer(null);
 function renderRoster(players) {
+  const in3D = !scene.hidden;
+  const highlighted = in3D ? mapViewer?.followed : selected;
   const present = new Set(players.map((p) => p.id));
   for (const [id, row] of playerRows) {
     if (!present.has(id)) {
@@ -694,23 +713,26 @@ function renderRoster(players) {
         team.block.insertBefore(row.button, team.block.children[n + 1] ?? null);
       // Movement is continuous. The loadout and accessible label rarely change.
       const previous = row.previous;
-      const pressed = selected === p.id;
+      const pressed = highlighted === p.id;
       if (
         previous &&
         previous.hp === p.hp &&
         previous.money === p.money &&
         previous.armor === p.armor &&
+        previous.ammo === p.ammo &&
         previous.helmet === p.helmet &&
         previous.flags === p.flags &&
         previous.weapon === p.weapon &&
         previous.primary === p.primary &&
         previous.secondary === p.secondary &&
         previous.name === p.name &&
+        row.in3D === in3D &&
         row.pressed === pressed &&
         row.loadout === (p.grenades?.join(',') ?? 'unknown')
       )
         return;
       row.previous = p;
+      row.in3D = in3D;
       row.pressed = pressed;
       row.button.querySelector('.name').textContent = p.name;
       row.button.classList.toggle('dead', p.hp <= 0);
@@ -726,6 +748,7 @@ function renderRoster(players) {
         else row.gun.removeAttribute('src');
       }
       row.gun.title = itemName(p.weapon);
+      if (!previous || previous.ammo !== p.ammo) updateAmmo(row.ammo, p.ammo);
       row.button.title =
         p.name +
         ' · ' +
@@ -734,13 +757,15 @@ function renderRoster(players) {
         p.armor +
         ' armor · ' +
         itemName(p.weapon) +
+        (p.ammo ? ' · ' + row.ammo.title : '') +
         (row.carried.title ? ' · ' + row.carried.title : '') +
         (p.flags & 1 ? ' · C4' : '') +
         (p.flags & 2 ? ' · Defuse kit' : '') +
         ' · ' +
         row.helmet.title +
         ' · ' +
-        row.nades.title;
+        row.nades.title +
+        (in3D ? ' · Follow in 3D' : ' · Player stats');
       row.button.setAttribute('aria-label', row.button.title);
     });
   }
@@ -754,7 +779,11 @@ function renderFrame(index, force = false) {
   const tick = currentTick(),
     r = round();
   currentPlayers = frames.read(index);
-  radar.update(currentPlayers, selected, roundEffects.at(tick));
+  for (const p of currentPlayers)
+    p.ammo = p.hp && p.weapon ? roundEffects.ammoAt(p.id, tick) : null;
+  const effects = roundEffects.at(tick);
+  radar.update(currentPlayers, selected, effects);
+  updateScene(effects);
   if (!selected) renderRoster(currentPlayers);
   $('tick').textContent = tick.toLocaleString('en-US');
   $('elapsed').textContent = timecode((tick - playback.start) / rate());
@@ -869,6 +898,71 @@ document.addEventListener('keydown', (e) => {
     step(e.key === 'ArrowRight' ? 1 : -1);
   }
 });
+function updateScene(effects) {
+  if (scene.hidden || !mapViewer || loadedMesh !== mapMesh || frameIndex < 0) return;
+  const prior = Math.max(round().lo, frameIndex - 1);
+  const previous = prior < frameIndex ? frames.read(prior) : [];
+  mapViewer.setFrame(currentPlayers, previous, currentTick() / rate(), {
+    frames, index: frameIndex, lo: round().lo, rate: rate(),
+    effects: effects ?? roundEffects.at(currentTick()), showFov: radar.showFov,
+  });
+}
+const coneButton = $('toggle-fov');
+const flyButton = $('free-flight');
+flyButton.onclick = () => mapViewer?.toggleFlight();
+function syncCamera() {
+  const flying = !mapViewer?.followed;
+  flyButton.setAttribute('aria-pressed', String(flying));
+  flyButton.title = flying && mapViewer?.lastFollowed
+    ? 'Return to player POV' : 'Free flight';
+  renderRoster(currentPlayers);
+}
+coneButton.onclick = () => {
+  radar.showFov = !radar.showFov;
+  coneButton.setAttribute('aria-pressed', String(radar.showFov));
+  coneButton.title = (radar.showFov ? 'Hide' : 'Show') + ' field of view cones';
+  if (scene.hidden) radar.draw();
+  else updateScene();
+};
+function setMapView(use3d) {
+  scene.hidden = !use3d;
+  flyButton.hidden = !use3d;
+  coneButton.setAttribute('aria-controls', use3d ? 'replay-3d' : 'canvas');
+  $('stage').hidden = use3d;
+  document.querySelector('.map-legend').hidden = use3d;
+  $('view-radar').setAttribute('aria-pressed', String(!use3d));
+  $('view-3d').setAttribute('aria-pressed', String(use3d));
+}
+$('view-radar').onclick = () => {
+  setMapView(false);
+  renderRoster(currentPlayers);
+};
+$('view-3d').onclick = () => open3D();
+async function open3D(id) {
+  if (selected) selectPlayer(null);
+  $('scene-styles').disabled = false;
+  setMapView(true);
+  const mesh = mapMesh;
+  try {
+    const { MapViewer } = await import('./map3d/viewer.js');
+    if (scene.hidden || mesh !== mapMesh) return;
+    mapViewer ??= new MapViewer(scene, syncCamera);
+    if (loadedMesh !== mesh) {
+      loadedMesh = mesh;
+      sceneLoad = mapViewer.load(mesh, transform, mapKey);
+    }
+    await sceneLoad;
+    if (scene.hidden || mesh !== mapMesh) return;
+    updateScene();
+    if (id) {
+      mapViewer.follow(id);
+      if (matchMedia('(max-width: 840px)').matches)
+        scene.scrollIntoView({ block: 'nearest' });
+    } else syncCamera();
+  } catch (error) {
+    scene.textContent = 'Could not open the 3D view. ' + error.message;
+  }
+}
 function zoom(value, pointer) {
   radar.setZoom(value, pointer);
   $('zoom-value').textContent = radar.zoom.toFixed(1) + '×';
@@ -975,7 +1069,7 @@ function openFile(file) {
       return;
     }
     try {
-      await showMatch(data.metadata, data.frames, file.name, token);
+      await showMatch(data.metadata, data.frames, data.mesh, file.name, token);
       if (token === loadId) dialog.close();
     } catch (error) {
       if (token === loadId) loadingError(error.message);
@@ -1206,7 +1300,7 @@ function showSwings() {
         el(
           'strong',
           color,
-          shortTeam(matchScore.names[team]) + ' · ' + sideName(side),
+          matchScore.names[team] + ' · ' + sideName(side),
         ),
       );
       const points = gain * 100;

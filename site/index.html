@@ -45,6 +45,7 @@
     />
     <link rel="icon" href="./assets/awpy.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./style.css" />
+    <link id="scene-styles" rel="stylesheet" href="./map3d/viewer.css" disabled />
     <script type="module" src="./app.js"></script>
   </head>
   <body>
@@ -60,8 +61,16 @@
         <symbol id="i-map" viewBox="0 0 24 24">
           <path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15" />
         </symbol>
+        <symbol id="i-fov" viewBox="0 0 24 24">
+          <path d="M10.4 16.4 2.5 6.8a16 16 0 0 1 19 0l-7.9 9.6" />
+          <path d="M7.5 12.6a8 8 0 0 1 9 0" />
+          <circle cx="12" cy="18.5" r="2.5" fill="currentColor" />
+        </symbol>
         <symbol id="i-rounds" viewBox="0 0 24 24">
           <path d="M9 6h12M9 12h12M9 18h12M3 6h1m-1 6h1m-1 6h1" />
+        </symbol>
+        <symbol id="i-fly" viewBox="0 0 24 24">
+          <path d="M21.5 2.5 15 21.2l-4.3-7.9-7.9-4.2zM10.7 13.3 21.5 2.5" />
         </symbol>
         <symbol id="i-players" viewBox="0 0 24 24">
           <circle cx="9" cy="8" r="3" />
@@ -199,6 +208,10 @@
               <span>Estimate CT and T round-win chances for a scenario you set up.</span></a>
           </nav>
         </section>
+        <footer class="community-note">
+          awpy.gg is an independent community project. We have no affiliation
+          with Valve. Valve retains all rights to its game content.
+        </footer>
       </section>
     </main>
     <main id="viewer" hidden>
@@ -277,7 +290,37 @@
               <h2>
                 <svg><use href="#i-map" /></svg>Tactical map
               </h2>
+              <div class="map-actions">
+                <button
+                  id="toggle-fov"
+                  class="icon"
+                  type="button"
+                  aria-label="Field of view cones"
+                  aria-controls="canvas"
+                  aria-pressed="false"
+                  title="Show field of view cones"
+                >
+                  <svg aria-hidden="true"><use href="#i-fov" /></svg>
+                </button>
+                <button
+                  id="free-flight"
+                  class="icon"
+                  type="button"
+                  aria-label="Free flight"
+                  aria-controls="replay-3d"
+                  aria-pressed="false"
+                  title="Free flight"
+                  hidden
+                >
+                  <svg aria-hidden="true"><use href="#i-fly" /></svg>
+                </button>
+                <div class="map-mode" role="group" aria-label="Map view" hidden>
+                  <button id="view-radar" aria-pressed="true">Radar</button>
+                  <button id="view-3d" aria-pressed="false">3D</button>
+                </div>
+              </div>
             </div>
+            <div id="replay-3d" class="scene" hidden></div>
             <div
               id="stage"
               tabindex="0"

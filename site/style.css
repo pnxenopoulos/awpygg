@@ -473,13 +473,6 @@ h1 {
 .winner {
   color: var(--team, #c1c5ca);
 }
-.round-row .active-point {
-  margin-left: auto;
-  width: 5px;
-  height: 5px;
-  background: var(--gold);
-  border-radius: 50%;
-}
 .icon {
   display: inline-flex;
   align-items: center;
@@ -596,6 +589,43 @@ h1 {
   width: 14px;
   height: 14px;
 }
+.map-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.map-actions .icon {
+  border: 1px solid #424c5b;
+  border-radius: 4px;
+  height: 28px;
+}
+.map-actions .icon[aria-pressed="true"] {
+  border-color: #94713c;
+  background: #372e20;
+  color: var(--gold);
+}
+.map-mode {
+  display: flex;
+  font-size: .86rem;
+  border: 1px solid #424c5b;
+  border-radius: 4px;
+}
+.map-mode button {
+  padding: 4px 12px;
+  font-weight: 600;
+}
+.map-mode [aria-pressed="true"] {
+  color: var(--gold);
+  background: #372e20;
+}
+@media (max-width: 380px) {
+  .map-actions {
+    gap: 4px;
+  }
+  .map-mode button {
+    padding-inline: 8px;
+  }
+}
 .map-legend {
   border-top: 1px solid var(--line);
   display: flex;
@@ -689,7 +719,7 @@ h1 {
 .player {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 48px 34px;
+  grid-template-columns: minmax(0, 1fr) 48px auto 34px;
   align-content: center;
   align-items: center;
   gap: 2px 9px;
@@ -796,12 +826,28 @@ h1 {
   flex-wrap: wrap;
 }
 .gun {
+  grid-column: 2;
   height: 20px;
   width: 46px;
   object-fit: contain;
   opacity: 0.71;
 }
+.ammo {
+  color: #b7c4d1;
+  font: 500 .74rem var(--mono);
+  white-space: nowrap;
+}
+.ammo b {
+  color: var(--text);
+}
+.player .ammo {
+  grid-column: 3;
+  min-width: 6ch;
+  text-align: right;
+  word-spacing: -.2em;
+}
 .health {
+  grid-column: 4;
   font: 500 0.74rem var(--mono);
   color: #c9ced5;
   text-align: right;
@@ -1287,12 +1333,16 @@ dialog::backdrop {
     padding-left: 9px;
   }
   .player {
-    grid-template-columns: minmax(0, 1fr) 35px 30px;
+    grid-template-columns: minmax(0, 1fr) 35px auto 30px;
     gap: 2px 5px;
     padding: 4px 9px;
   }
   .gun {
     width: 34px;
+  }
+  .player .ammo {
+    padding-right: 6px;
+    border-right: 1px solid #455262;
   }
   .map-legend {
     gap: 10px;
@@ -1382,8 +1432,7 @@ dialog::backdrop {
   .round-row[aria-current='true'] {
     border-bottom-color: var(--gold);
   }
-  .round-row .winner span,
-  .round-row .active-point {
+  .round-row .winner span {
     display: none;
   }
   .round-row .winner img {
@@ -1431,7 +1480,7 @@ dialog::backdrop {
   .player {
     min-height: 37px;
     padding: 4px 7px;
-    grid-template-columns: minmax(0, 1fr) 27px 25px;
+    grid-template-columns: minmax(0, 1fr) 27px auto 25px;
     gap: 2px 4px;
   }
   .player .name {
@@ -1498,7 +1547,7 @@ dialog::backdrop {
     display: none;
   }
   .player {
-    grid-template-columns: minmax(0, 1fr) 23px 22px;
+    grid-template-columns: minmax(0, 1fr) 23px auto 22px;
   }
   .gun {
     width: 23px;
@@ -1605,9 +1654,6 @@ dialog::backdrop {
   overflow: hidden;
   text-overflow: ellipsis;
   margin-top: 1px;
-}
-.round-row .active-point {
-  flex: none;
 }
 .round-row {
   height: 40px;
@@ -1970,13 +2016,17 @@ dialog::backdrop {
 #summary-values {
   display: grid;
   container-type: inline-size;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 1px;
   margin: 20px 0 0;
 }
 #summary-values div {
+  grid-column: span 2;
   padding: 10px 6px;
   background: #202630;
+}
+#summary-values :is(.stat-headshot_kills, .stat-headshot_pct) {
+  grid-column: span 3;
 }
 #summary-values dt {
   color: var(--muted);
@@ -2532,4 +2582,14 @@ dialog::backdrop {
 }
 #tools .guide-links {
   margin-top: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+.community-note {
+  margin-top: 30px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.55;
+  text-wrap: pretty;
 }

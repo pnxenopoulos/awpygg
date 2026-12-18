@@ -251,6 +251,7 @@ for (const setup of [live, retake]) {
     ...setup,
     clocks,
   };
+  assert.equal(clocks[setup.phase], seconds);
   const fragment = encodeScenario(saved);
   assert.match(fragment, /^v1\.[\w-]+$/);
   assert.ok(fragment.length < 1024);

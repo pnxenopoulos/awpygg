@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use awpy::{Entity, FieldValue, Parser, PlayerEvent, Serializer, Shot, WeaponSlot};
+use awpy::{
+    Entity, FieldValue, Parser, PlayerEvent, Serializer, WeaponSlot, datasets::EventDatasets,
+};
 use serde::Serialize;
 
 type Point = [i32; 3];
@@ -12,11 +14,229 @@ pub struct Effects {
     areas: Vec<Area>,
     bursts: Vec<Burst>,
     shots: BTreeMap<String, Vec<i32>>,
+    scopes: Vec<Scope>,
+    ammo: Vec<Ammo>,
+    blinds: Vec<(i32, String, f32)>,
+    blasts: Vec<i32>,
+    bomb_actions: Vec<BombAction>,
+}
+
+// Camera services record the actual FOV at each zoom level. PlayerState
+// only exposes a boolean, so collect intervals in the existing effects pass.
+#[derive(Serialize)]
+struct Scope {
+    id: String,
+    start: i32,
+    end: i32,
+    fov: u8,
+}
+
+struct CameraKeys {
+    scoped: Option<u64>,
+    fov: Option<u64>,
+    weapon: Option<u64>,
+    health: Option<u64>,
+    controller: Option<u64>,
+    steamid: Option<u64>,
+    name: Option<u64>,
+}
+
+impl CameraKeys {
+    fn new(pawn: &Serializer, controller: &Serializer) -> Self {
+        Self {
+            scoped: pawn.resolve_field_key("m_bIsScoped"),
+            fov: pawn.resolve_field_key("m_pCameraServices.m_iFOV"),
+            weapon: pawn.resolve_field_key("m_pWeaponServices.m_hActiveWeapon"),
+            health: pawn.resolve_field_key("m_iHealth"),
+            controller: pawn.resolve_field_key("m_hController"),
+            steamid: controller.resolve_field_key("m_steamID"),
+            name: controller.resolve_field_key("m_iszPlayerName"),
+        }
+    }
+
+    fn read(&self, pawn: &Entity) -> Option<u8> {
+        if !pawn.active || !pawn.get_bool(self.scoped) || pawn.get_i64(self.health) <= 0 {
+            return None;
+        }
+        let fov = pawn.get_i64(self.fov);
+        (1..90).contains(&fov).then_some(fov as u8)
+    }
+}
+
+// Record the two counters as sent by the demo. In particular, a reserve
+// can count spare magazines. Inferring it from shots loses partial reloads.
+#[derive(Serialize)]
+struct Ammo {
+    id: String,
+    start: i32,
+    end: i32,
+    magazine: u16,
+    reserve: u16,
+}
+
+fn ammo_classes() -> impl Iterator<Item = &'static str> {
+    awpy::weapons::weapon_classes().filter(|name| {
+        awpy::weapon_info(name).is_some_and(|info| {
+            matches!(info.slot, WeaponSlot::Primary | WeaponSlot::Secondary) || info.name == "taser"
+        })
+    })
+}
+
+#[derive(Default)]
+struct AmmoHistory {
+    fields: HashMap<i32, (Option<u64>, Option<u64>)>,
+    // Controller handles include the serial, so a reused slot starts fresh.
+    current: HashMap<u32, usize>,
+    previous_tick: Option<i32>,
+    intervals: Vec<Ammo>,
+}
+
+impl AmmoHistory {
+    fn observe(&mut self, ctx: &awpy::Context, keys: &CameraKeys) {
+        let entities = ctx.entities();
+        let tick = ctx.tick();
+        // Only the held entity may change on a shot or reload. Read the
+        // active handle even when the pawn itself has no delta this tick.
+        for (_, pawn) in entities.iter() {
+            if !pawn.active
+                || pawn.class_name.as_ref() != "CCSPlayerPawn"
+                || pawn.get_i64(keys.health) <= 0
+            {
+                continue;
+            }
+            let Some(handle) = pawn.get_handle(keys.controller) else {
+                continue;
+            };
+            let Some(weapon) = pawn
+                .get_handle(keys.weapon)
+                .and_then(|h| entities.get_by_handle(h))
+            else {
+                continue;
+            };
+            let (clip, reserve) = *self.fields.entry(weapon.class_id).or_insert_with(|| {
+                let field = |name| {
+                    ctx.serializers()
+                        .get(&weapon.class_name)?
+                        .resolve_field_key(name)
+                };
+                (field("m_iClip1"), field("m_pReserveAmmo.0"))
+            });
+            let count = |key| {
+                weapon.field_value(key)?;
+                u16::try_from(weapon.get_i64(key)).ok()
+            };
+            let (Some(magazine), Some(reserve)) = (count(clip), count(reserve)) else {
+                continue;
+            };
+            if let Some(&slot) = self.current.get(&handle) {
+                let last = &mut self.intervals[slot];
+                if Some(last.end) == self.previous_tick
+                    && last.magazine == magazine
+                    && last.reserve == reserve
+                {
+                    last.end = tick;
+                    continue;
+                }
+            }
+            let Some(owner) = entities.get_by_handle(handle) else {
+                continue;
+            };
+            let Some(name) = owner.get_string(keys.name) else {
+                continue;
+            };
+            self.current.insert(handle, self.intervals.len());
+            self.intervals.push(Ammo {
+                id: super::identity(owner.get_u64(keys.steamid), &name),
+                start: tick,
+                end: tick,
+                magazine,
+                reserve,
+            });
+        }
+        self.previous_tick = Some(tick);
+    }
+}
+
+#[derive(Default)]
+struct Cameras {
+    keys: Option<CameraKeys>,
+    ammo: AmmoHistory,
+    // Pawn index -> (serial, controller handle, open interval).
+    active: HashMap<i32, (u32, u32, usize)>,
+    scopes: Vec<Scope>,
+}
+
+impl Cameras {
+    fn observe(&mut self, ctx: &awpy::Context) {
+        let (Some(pawn), Some(controller)) = (
+            ctx.serializers().get("CCSPlayerPawn"),
+            ctx.serializers().get("CCSPlayerController"),
+        ) else {
+            return;
+        };
+        let keys = self
+            .keys
+            .get_or_insert_with(|| CameraKeys::new(pawn, controller));
+        self.ammo.observe(ctx, keys);
+        let entities = ctx.entities();
+        // A stationary camera need not have an update on every tick.
+        // End the interval at the last valid tick, including on slot reuse.
+        self.active.retain(|&index, &mut (serial, handle, slot)| {
+            let Some(pawn) = entities.get(index) else {
+                return false;
+            };
+            let scope = &mut self.scopes[slot];
+            if pawn.id().serial != serial
+                || keys.read(pawn) != Some(scope.fov)
+                || pawn.get_handle(keys.controller) != Some(handle)
+            {
+                return false;
+            }
+            scope.end = ctx.tick();
+            true
+        });
+        for &index in entities.updated_indices() {
+            let Some(pawn) = entities.get(index) else {
+                continue;
+            };
+            if pawn.class_name.as_ref() != "CCSPlayerPawn" || self.active.contains_key(&index) {
+                continue;
+            }
+            let Some(fov) = keys.read(pawn) else { continue };
+            let Some(handle) = pawn.get_handle(keys.controller) else {
+                continue;
+            };
+            let Some(owner) = entities.get_by_handle(handle) else {
+                continue;
+            };
+            let Some(name) = owner.get_string(keys.name) else {
+                continue;
+            };
+            let id = super::identity(owner.get_u64(keys.steamid), &name);
+            self.active
+                .insert(index, (pawn.id().serial, handle, self.scopes.len()));
+            self.scopes.push(Scope {
+                id,
+                start: ctx.tick(),
+                end: ctx.tick(),
+                fov,
+            });
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct BombAction {
+    tick: i32,
+    kind: String,
+    actor: Option<String>,
+    position: Option<Point>,
 }
 
 #[derive(Serialize)]
 struct Flight {
     kind: String,
+    thrower: Option<String>,
     start: i32,
     end: i32,
     // Tick and world XYZ. Awpy emits the first sample and each observed change.
@@ -159,7 +379,7 @@ fn planted_position(ctx: &awpy::Context) -> Option<Point> {
 
 pub fn collect(
     parser: &Parser,
-    shots: &[Shot],
+    events: &EventDatasets,
     scoreboard: &mut super::scoreboard::Scoreboard,
     observations: &mut super::postplant::Observations,
 ) -> awpy::Result<Effects> {
@@ -224,9 +444,21 @@ pub fn collect(
     }
     super::report_progress("effects", 0);
     let mut inferno_keys = None;
+    let mut cameras = Cameras::default();
     parser.run_to_end_with_events_filtered(
-        &HashSet::from(["CInferno", "CCSTeam", "CCSGameRulesProxy", "CPlantedC4"]),
+        &[
+            "CInferno",
+            "CCSTeam",
+            "CCSGameRulesProxy",
+            "CPlantedC4",
+            "CCSPlayerPawn",
+            "CCSPlayerController",
+        ]
+        .into_iter()
+        .chain(ammo_classes())
+        .collect(),
         |ctx, events| {
+            cameras.observe(ctx);
             scoreboard.observe(ctx, events);
             observations.observe(ctx);
             for e in events {
@@ -288,6 +520,10 @@ pub fn collect(
             .entry((g.entity_id, g.entity_serial, g.start_tick))
             .or_insert_with(|| Flight {
                 kind: g.grenade_type,
+                thrower: g
+                    .thrower_name
+                    .as_ref()
+                    .map(|name| super::identity(g.thrower_steamid, name)),
                 start: g.start_tick,
                 end: g.end_tick,
                 points: Vec::new(),
@@ -318,15 +554,12 @@ pub fn collect(
         }
     }
 
-    let guns: HashSet<_> = awpy::weapons::weapon_classes()
+    let guns: HashSet<_> = ammo_classes()
         .filter_map(awpy::weapon_info)
-        .filter(|w| {
-            matches!(w.slot, WeaponSlot::Primary | WeaponSlot::Secondary) || w.name == "taser"
-        })
         .map(|w| w.name)
         .collect();
     let mut shot_ticks: BTreeMap<String, Vec<i32>> = BTreeMap::new();
-    for shot in shots {
+    for shot in &events.shots {
         let weapon = shot
             .weapon
             .trim_start_matches("weapon_")
@@ -341,7 +574,35 @@ pub fn collect(
                 .push(shot.tick);
         }
     }
+    let blinds = events
+        .blinds
+        .iter()
+        .filter_map(|b| {
+            let id = super::identity(b.victim_steamid, b.victim_name.as_ref()?);
+            (b.duration.is_finite() && b.duration > 0.).then_some((b.tick, id, b.duration))
+        })
+        .collect();
+    let mut blasts: Vec<_> = observations.blasts.iter().copied().collect();
+    blasts.sort_unstable();
+    let bomb_actions = events
+        .bomb
+        .iter()
+        .map(|e| BombAction {
+            tick: e.tick,
+            kind: e.event.clone(),
+            actor: e.name.as_ref().map(|name| super::identity(e.steamid, name)),
+            position: match (e.x, e.y, e.z) {
+                (Some(x), Some(y), Some(z)) => Some(coordinates(x, y, z)),
+                _ => None,
+            },
+        })
+        .collect();
     Ok(Effects {
+        bomb_actions,
+        scopes: cameras.scopes,
+        ammo: cameras.ammo.intervals,
+        blinds,
+        blasts,
         plant_positions,
         flights,
         areas,

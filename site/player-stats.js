@@ -2,6 +2,7 @@ import { roundWpa, wpaComponents } from './win-probability.js';
 
 const counters = [
   'kills',
+  'headshot_kills',
   'deaths',
   'assists',
   'trades',
@@ -14,6 +15,8 @@ function total() {
   return {
     rounds: 0,
     kills: 0,
+    headshot_kills: 0,
+    headshot_pct: 0,
     deaths: 0,
     assists: 0,
     trades: 0,
@@ -50,6 +53,9 @@ function countRound(stats, line) {
   }
   stats.adr = stats.damage / stats.rounds;
   stats.kast = (100 * stats.kastRounds) / stats.rounds;
+  stats.headshot_pct = stats.kills
+    ? (100 * stats.headshot_kills) / stats.kills
+    : 0;
 }
 
 // Match the replay's bot identities when Steam IDs are absent.

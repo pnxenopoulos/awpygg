@@ -64,6 +64,18 @@ export function itemUrl(item) {
   );
 }
 
+// The reserve is the demo's own counter, which can be measured in magazines.
+export function updateAmmo(node, ammo) {
+  node.hidden = !ammo;
+  if (!ammo) return;
+  const { magazine, reserve } = ammo;
+  node.title = magazine + ' in magazine · ' + reserve + ' in reserve';
+  node.setAttribute('aria-label', node.title);
+  const loaded = document.createElement('b');
+  loaded.textContent = magazine;
+  node.replaceChildren(loaded, ' / ' + reserve);
+}
+
 export function drawItemIcon(ctx, img, x, y, w, h) {
   const scale = Math.min(w / img.naturalWidth, h / img.naturalHeight);
   const iw = img.naturalWidth * scale,

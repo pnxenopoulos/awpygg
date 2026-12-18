@@ -14,6 +14,7 @@ function upperBound(rows, tick, time) {
 }
 const sampleTick = (p) => p[0];
 const shotTick = (t) => t;
+const startTick = (interval) => interval.start;
 
 export class RoundEffects {
   constructor(data, round, rate) {
@@ -33,10 +34,21 @@ export class RoundEffects {
           ? [{ ...phase, position, site: plant.site }]
           : [];
       });
+    this.blinds = (data?.blinds ?? []).filter(([tick]) => tick >= round.start && tick <= round.end_tick);
+    this.blasts = (data?.blasts ?? []).filter((t) => t >= round.start && t <= round.end_tick);
+    this.actions = (data?.bomb_actions ?? []).filter((e) => e.tick >= round.start && e.tick <= round.end_tick);
+    this.plants = round.events.filter((e) => e.kind === 'finish_plant');
     this.start = round.start;
     this.rate = rate;
     const overlaps = (effect) =>
       effect.start <= round.end_tick && effect.end >= round.start;
+    this.scopes = (data?.scopes ?? []).filter(overlaps);
+    this.ammo = new Map();
+    for (const interval of data?.ammo ?? []) {
+      if (!overlaps(interval)) continue;
+      if (!this.ammo.has(interval.id)) this.ammo.set(interval.id, []);
+      this.ammo.get(interval.id).push(interval);
+    }
     this.areas = (data?.areas ?? []).filter(overlaps);
     this.tracks = (data?.flights ?? []).filter(overlaps);
     this.bursts = (data?.bursts ?? []).filter(
@@ -45,19 +57,34 @@ export class RoundEffects {
     this.shots = Object.entries(data?.shots ?? {});
   }
 
+  ammoAt(id, tick) {
+    const rows = this.ammo.get(id);
+    if (!rows) return null;
+    const row = rows[upperBound(rows, tick, startTick) - 1];
+    return row && tick <= row.end ? row : null;
+  }
+
   at(tick) {
     const active = (effect) => effect.start <= tick && tick <= effect.end;
+    const scopes = new Map();
+    for (const interval of this.scopes)
+      if (active(interval)) scopes.set(interval.id, interval.fov);
     const areas = this.areas.filter(active).map((area) => {
       const changes = area.cells ?? [];
       const index = upperBound(changes, tick, sampleTick) - 1;
       return {
         kind: area.kind,
         center: area.center,
+        age: (tick - area.start) / this.rate,
+        remaining: (area.end - tick) / this.rate,
         cells: changes[index]?.[1],
       };
     });
-    const flights = [];
+    const flights = [], throws = new Map();
     for (const track of this.tracks) {
+      const until = (track.start - tick) / this.rate;
+      if (track.thrower && until > -.3 && until <= .38 && !throws.has(track.thrower))
+        throws.set(track.thrower, until);
       if (!active(track)) continue;
       const stop = upperBound(track.points, tick, sampleTick);
       if (!stop) continue;
@@ -75,13 +102,39 @@ export class RoundEffects {
     const bursts = this.bursts
       .filter((e) => e.tick <= tick && tick - e.tick < this.rate * 0.45)
       .map((e) => ({ ...e, progress: (tick - e.tick) / (this.rate * 0.45) }));
-    const firing = new Set();
+    const firing = new Set(), shotAges = new Map(), flashes = new Map();
+    for (const [start, id, duration] of this.blinds) {
+      const age = (tick - start) / this.rate;
+      if (age < 0 || age >= duration) continue;
+      const opacity = Math.min(1, (duration - age) / 1.35) * Math.min(1, .35 + age * 6);
+      flashes.set(id, Math.max(flashes.get(id) ?? 0, opacity));
+    }
     for (const [id, ticks] of this.shots) {
       const last = ticks[upperBound(ticks, tick, shotTick) - 1];
-      if (last >= this.start && tick - last < this.rate * 0.1) firing.add(id);
+      if (last >= this.start) {
+        const age = (tick - last) / this.rate;
+        shotAges.set(id, age);
+        if (age < .1) firing.add(id);
+      }
     }
-    const bomb = this.bombs.find((b) => tick >= b.start && tick < b.end);
-    return { areas, flights, bursts, firing, bomb };
+    const blast = this.blasts.find((t) => t <= tick);
+    const bomb = blast == null ? this.bombs.find((b) => tick >= b.start && tick < b.end) : undefined;
+    if (blast != null && tick - blast < this.rate) {
+      const planted = this.bombs.find((b) => b.start <= blast);
+      if (planted) bursts.push({ kind: 'bomb', at: planted.position, progress: (tick - blast) / this.rate });
+    }
+    const action = this.actions.findLast((e) => e.tick <= tick);
+    const dropped = action?.kind === 'drop' && !bomb && blast == null ? action.position : null;
+    const plant = this.plants.find((e) => e.tick > tick && e.tick - tick <= 3.2 * this.rate);
+    let planting;
+    if (action?.kind === 'start_plant') {
+      const span = plant ? plant.tick - action.tick : 3.2 * this.rate;
+      planting = { id: action.actor, progress: Math.min(1, (tick - action.tick) / span) };
+    } else if (plant && !this.actions.some((e) => e.kind === 'start_plant' && e.tick < plant.tick)) {
+      // Some recordings only include the completed plant.
+      planting = { id: plant.actor_id, progress: 1 - (plant.tick - tick) / (3.2 * this.rate) };
+    }
+    return { areas, flights, bursts, firing, shotAges, flashes, bomb, planting, dropped, throws, scopes };
   }
 }
 

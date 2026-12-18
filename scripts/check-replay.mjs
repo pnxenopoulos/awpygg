@@ -34,6 +34,13 @@ const data = gunzipSync(await get('scripts/fixtures/mirage/frames.bin.gz'));
 const frames = new Frames(
   data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength),
 );
+// The fixture keeps 17-digit string IDs to catch accidental number conversions.
+for (const chunk of frames.chunks) {
+  for (const { id, name } of chunk.players) {
+    assert.ok(/^900000000000000\d{2}$/.test(id), 'Use a synthetic fixture ID');
+    assert.ok(/^Player \d{2}$/.test(name), 'Use a synthetic fixture name');
+  }
+}
 const rounds = roundWindows(meta, frames);
 assert.equal(meta.map, 'de_mirage');
 // Reference boundaries and counts from awpy.encounters.find on the same recording.
@@ -92,14 +99,14 @@ assert.deepEqual(
     openingKill.target,
     openingKill.target_side,
   ],
-  ['flameZ', 'counter-terrorist', 'alex666', 'terrorist'],
+  ['Player 02', 'counter-terrorist', 'Player 06', 'terrorist'],
 );
 const firstSmoke = meta.effects.bursts.find(
   (e) => e.tick === 2868 && e.kind === 'smoke',
 );
 assert.deepEqual(
   [firstSmoke.actor, firstSmoke.side],
-  ['apEX', 'counter-terrorist'],
+  ['Player 03', 'counter-terrorist'],
 );
 assert.equal(rounds.length, 18);
 assert.ok(
@@ -159,7 +166,7 @@ assert.deepEqual(
 );
 
 const score = matchScoreboard(meta, rounds, frames);
-assert.deepEqual(score.names, ['B8 Esports', 'Team Vitality']);
+assert.deepEqual(score.names, ['Team A', 'Team B']);
 assert.deepEqual(score.final, [5, 13]);
 assert.equal(score.complete, true);
 assert.equal(score.winner, 1);
@@ -220,7 +227,7 @@ assert.deepEqual(
 // This snapshot catches wire layout changes between the Rust writer and JS reader.
 const index = frames.lowerBound(18897);
 assert.equal(frames.ticks[index], 18897);
-const player = frames.read(index).find((p) => p.name === 'ZywOo');
+const player = frames.read(index).find((p) => p.name === 'Player 05');
 assert.deepEqual(
   [
     player.side,
@@ -235,7 +242,7 @@ assert.deepEqual(
 );
 const knifeOut = frames
   .read(frames.lowerBound(17362))
-  .find((p) => p.name === 'ZywOo');
+  .find((p) => p.name === 'Player 05');
 assert.deepEqual(
   [knifeOut.weapon, knifeOut.primary, knifeOut.secondary],
   ['knife_butterfly', 'awp', 'usp_silencer'],
@@ -345,7 +352,25 @@ assert.deepEqual(
   table.teams.map((team) => team.length),
   [5, 5],
 );
-const zywoo = table.teams[1].find((row) => row.id === player.id);
+const playerStats = table.teams[1].find((row) => row.id === player.id);
+// Use total kills as the denominator, including when the side split is uneven.
+assert.equal(stats.headshot_kills, 8);
+assert.equal(stats.headshot_pct, 800 / 19);
+for (const [scope, count, percentage] of [
+  ['match', 8, '42.1%'],
+  ['ct', 5, '33.3%'],
+  ['t', 3, '75.0%'],
+]) {
+  assert.equal(playerStats[scope].headshot_kills, count);
+  assert.equal(
+    formatPlayerStat('headshot_pct', playerStats[scope].headshot_pct),
+    percentage,
+  );
+}
+const noKills = table.teams[0].find((row) => row.name === 'Player 06').t;
+assert.equal(noKills.kills, 0);
+assert.equal(noKills.headshot_kills, 0);
+assert.equal(noKills.headshot_pct, 0);
 // Reference shares from Awpy 3.7 wpa_events with the released GLM scorer.
 const expectedWpa = JSON.parse(await get('scripts/fixtures/mirage/wpa.json'));
 for (const row of table.teams.flat()) {
@@ -385,15 +410,15 @@ assert.equal(plantOnly({ actor_id: null }).size, 0);
 const unscored = matchPlayerStats(meta, rounds, frames, score);
 assert.equal(unscored.players.get(player.id).wpa, null);
 assert.deepEqual(
-  [zywoo.ct.rounds, zywoo.ct.kills, zywoo.ct.trades, zywoo.ct.multi],
+  [playerStats.ct.rounds, playerStats.ct.kills, playerStats.ct.trades, playerStats.ct.multi],
   [12, 15, 1, 4],
 );
 assert.deepEqual(
-  [zywoo.t.rounds, zywoo.t.kills, zywoo.t.trades, zywoo.t.multi],
+  [playerStats.t.rounds, playerStats.t.kills, playerStats.t.trades, playerStats.t.multi],
   [6, 4, 3, 1],
 );
 assert.deepEqual(
-  [zywoo.ct.adr.toFixed(1), zywoo.t.adr.toFixed(1), zywoo.t.kast.toFixed(1)],
+  [playerStats.ct.adr.toFixed(1), playerStats.t.adr.toFixed(1), playerStats.t.kast.toFixed(1)],
   ['102.1', '67.8', '66.7'],
 );
 assert.deepEqual(
@@ -407,7 +432,7 @@ assert.deepEqual(
   [5, 1, 3, 2, 3],
 );
 assert.equal(
-  table.teams[0].find((row) => row.name === 'esenthial').match.deaths,
+  table.teams[0].find((row) => row.name === 'Player 10').match.deaths,
   15,
 );
 const plantEffects = new RoundEffects(meta.effects, plantedRound, meta.rate);
@@ -419,12 +444,12 @@ assert.equal(plantEffects.at(96139).bomb.site, 'B');
 // the same utility and firing state in either direction.
 const roster = frames.read(frames.lowerBound(18898));
 const loadout = (name) => roster.find((p) => p.name === name);
-assert.equal(loadout('apEX').helmet, false);
+assert.equal(loadout('Player 03').helmet, false);
 assert.deepEqual(
-  [loadout('ropz').helmet, loadout('ropz').armor, loadout('ropz').grenades],
+  [loadout('Player 04').helmet, loadout('Player 04').armor, loadout('Player 04').grenades],
   [true, 93, [1, 1, 1, 0, 1, 0]],
 );
-assert.equal(loadout('s1zzi').grenades[1], 2);
+assert.equal(loadout('Player 09').grenades[1], 2);
 
 const effects = new RoundEffects(meta.effects, rounds[2], meta.rate);
 const inFlight = effects.at(18898);
@@ -451,9 +476,66 @@ assert.deepEqual(
   [false, true, true, false],
 );
 
-const shooter = '76561197973140692';
+const shooter = '90000000000000001';
 assert.ok(!effects.at(19522).firing.has(shooter));
 assert.ok(effects.at(19523).firing.has(shooter));
+assert.equal(effects.at(19524).shotAges.get(shooter), 1 / meta.rate);
+const recorded = new RoundEffects({
+  ammo: [
+    { id: '1', start: 70, end: 94, magazine: 1, reserve: 3 },
+    { id: '2', start: 90, end: 112, magazine: 0, reserve: 0 },
+    { id: '1', start: 95, end: 101, magazine: 20, reserve: 2 },
+    { id: '1', start: 110, end: 113, magazine: 12, reserve: 1 },
+  ],
+  scopes: [
+    { id: '1', start: 90, end: 99, fov: 40 },
+    { id: '1', start: 100, end: 103, fov: 10 },
+    { id: '2', start: 98, end: 112, fov: 15 },
+  ],
+  blinds: [[102, '1', 2.5], [108, '2', .25]],
+  blasts: [400],
+  bomb_actions: [
+    { tick: 90, kind: 'drop', position: [6, 5, 4] },
+    { tick: 100, kind: 'pickup' },
+    { tick: 110, kind: 'start_plant', actor: '1' },
+    { tick: 120, kind: 'interrupt_plant' },
+    { tick: 140, kind: 'start_plant', actor: '2' },
+    { tick: 340, kind: 'finish_plant' },
+  ],
+}, {
+  start: 80, end_tick: 400,
+  events: [{ tick: 340, kind: 'finish_plant', actor_id: '2', x: 1, y: 2, z: 3 }],
+}, 64);
+assert.equal(effects.ammoAt(shooter, 19523), null, 'No counts in older exports');
+assert.equal(recorded.ammoAt('1', 94).magazine, 1);
+assert.equal(recorded.ammoAt('1', 95).magazine, 20);
+assert.equal(recorded.ammoAt('1', 95).reserve, 2);
+assert.equal(recorded.ammoAt('2', 95).magazine, 0);
+assert.equal(recorded.ammoAt('2', 95).reserve, 0);
+assert.equal(recorded.ammoAt('1', 102), null, 'No stale counts between items');
+assert.equal(recorded.ammoAt('1', 110).magazine, 12);
+assert.equal(recorded.ammoAt('1', 94).reserve, 3, 'Seek back across reload');
+assert.equal(recorded.at(89).scopes.size, 0);
+assert.equal(recorded.at(90).scopes.get('1'), 40);
+assert.equal(recorded.at(100).scopes.get('1'), 10);
+assert.equal(recorded.at(103).scopes.get('2'), 15);
+assert.equal(recorded.at(104).scopes.has('1'), false);
+assert.equal(recorded.at(99).scopes.get('1'), 40);
+assert.equal(plantEffects.at(94753).scopes.size, 0, 'Older recordings have no zoom metadata');
+assert.deepEqual(recorded.at(95).dropped, [6, 5, 4]);
+assert.equal(recorded.at(100).dropped, null);
+assert.equal(recorded.at(101).flashes.size, 0);
+assert.equal(recorded.at(115).flashes.size, 2);
+assert.equal(recorded.at(115).planting.id, '1');
+assert.equal(recorded.at(124).planting, undefined);
+assert.equal(recorded.at(124).flashes.size, 1);
+assert.deepEqual(recorded.at(240).planting, { id: '2', progress: .5 });
+assert.equal(recorded.at(262).flashes.size, 0);
+assert.deepEqual(recorded.at(399).bomb.position, [1, 2, 3]);
+assert.deepEqual(recorded.at(400).bursts, [{ kind: 'bomb', at: [1, 2, 3], progress: 0 }]);
+assert.equal(recorded.at(400).bomb, undefined);
+assert.equal(recorded.at(115).flashes.get('1'), 1);
+
 assert.ok(!effects.at(19522).firing.has(shooter));
 // A scored tick appears once, even if a kill has multiple credit recipients.
 assert.ok(table.swings.length > 10);
@@ -492,9 +574,9 @@ assert.ok(filterSwings(table.swings, 'all').some((s) => !s.events.length));
 // Follow a player across halftime and match the role on each event.
 const swingPlayers = swingRoster(table.teams, table.swings);
 assert.equal(swingPlayers.length, 10);
-const mezii = swingPlayers.find((p) => p.name === 'mezii').id;
+const followedId = swingPlayers.find((p) => p.name === 'Player 01').id;
 for (const { swings } of [table, unscored]) {
-  const forPlayer = (kind, round) => filterSwings(swings, kind, round, mezii);
+  const forPlayer = (kind, round) => filterSwings(swings, kind, round, followedId);
   assert.equal(forPlayer('both').length, 23);
   assert.equal(forPlayer('kill').length, 12);
   assert.equal(forPlayer('death').length, 9);
@@ -518,13 +600,13 @@ for (const { swings } of [table, unscored]) {
     assert.deepEqual(actual, expected);
   }
 }
-const involvement = filterSwings(table.swings, 'all', null, mezii);
+const involvement = filterSwings(table.swings, 'all', null, followedId);
 assert.ok(involvement.some((s) => !s.events.length && s.pairs.length));
 assert.ok(
   involvement.every(
     (s) =>
-      s.events.some((e) => e.actor_id === mezii || e.target_id === mezii) ||
-      s.pairs.some((p) => p.attacker === mezii || p.victim === mezii),
+      s.events.some((e) => e.actor_id === followedId || e.target_id === followedId) ||
+      s.pairs.some((p) => p.attacker === followedId || p.victim === followedId),
   ),
 );
 const simultaneousEvents = [
@@ -579,6 +661,8 @@ assert.deepEqual(
 for (const scope of ['match', 'ct', 't']) {
   const rows = playerRows(score.names, table.teams, scope, [
     'kills',
+    'headshot_kills',
+    'headshot_pct',
     'wpa',
     'trade_wpa',
   ]);
@@ -591,6 +675,8 @@ for (const scope of ['match', 'ct', 't']) {
     p.id,
     p[scope].rounds,
     p[scope].kills,
+    p[scope].headshot_kills,
+    p[scope].headshot_pct,
     p[scope].wpa,
     p[scope].trade_wpa,
   ]);
