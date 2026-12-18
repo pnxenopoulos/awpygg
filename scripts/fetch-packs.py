@@ -9,7 +9,8 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urljoin, urlsplit
 from urllib.request import urlopen
 
-MAPS = Path(__file__).with_name("awpack").joinpath("maps.txt").read_text().split()
+from awpack.verify import MAPS, PACK_FORMAT, PACK_SUFFIX
+
 DEST = Path(__file__).resolve().parents[1] / "wasm/target/packs"
 
 
@@ -28,7 +29,7 @@ def fetch(names, url):
         base = response.url
         manifest = json.load(response)
     packs = manifest["packs"]
-    if (manifest["format"] != "awpack-v2" or "players" not in packs or
+    if (manifest["format"] != PACK_FORMAT or "players" not in packs or
             not set(packs) <= set(MAPS) | {"players"} or
             len({p["clientVersion"] for p in packs.values()}) != 1):
         raise ValueError("Unexpected replay pack catalog")
@@ -39,7 +40,7 @@ def fetch(names, url):
     with TemporaryDirectory(dir=DEST) as tmp:
         selected = {}
         for name, pack in packs.items():
-            if pack["file"] != f"{name}.v2.awpack":
+            if pack["file"] != name + PACK_SUFFIX:
                 raise ValueError("Unexpected filename for " + name)
             target = DEST / pack["file"]
             if not valid(target, pack):

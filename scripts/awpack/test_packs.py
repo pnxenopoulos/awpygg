@@ -34,25 +34,30 @@ class Packing(unittest.TestCase):
             directory = Path(tmp)
             packs = {}
             for name in [*MAPS, "players"]:
-                path = directory / f"{name}.v2.awpack"
-                data = name.encode()
+                path = directory / f"{name}.v1.awpack"
+                data = b"AWGG\x01\0\0\0" + name.encode()
                 path.write_bytes(data)
                 packs[name] = dict(file=path.name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
                                    clientVersion=42)
             write_manifest(directory, packs)
             full = plan(directory)
             self.assertEqual(len(full), len(MAPS) + 2)
-            self.assertEqual(full[-1][0], "v2/42/manifest.json")
+            self.assertEqual(full[-1][0], "v1/42/manifest.json")
+            self.assertEqual(json.loads(full[-1][1])["format"], "awpack-v1")
             preview = plan(directory, "de_dust2")
             self.assertEqual([key for key, *_ in preview],
-                             ["v2/42/players.v2.awpack", "v2/42/de_dust2.v2.awpack",
-                              "v2/42/de_dust2.manifest.json"])
+                             ["v1/42/players.v1.awpack", "v1/42/de_dust2.v1.awpack",
+                              "v1/42/de_dust2.manifest.json"])
             self.assertEqual(set(json.loads(preview[-1][1])["packs"]), {"players", "de_dust2"})
             packs["players"]["clientVersion"] += 1
             with self.assertRaisesRegex(ValueError, "Mixed game versions"):
                 write_manifest(directory, packs)
             # Failed validation must leave the last verified manifest intact.
             self.assertEqual(plan(directory), full)
-            (directory / "players.v2.awpack").write_bytes(b"changed")
+            players = directory / "players.v1.awpack"
+            players.write_bytes(b"AWGG\x02\0\0\0players")
+            with self.assertRaisesRegex(ValueError, "header"):
+                plan(directory)
+            players.write_bytes(b"AWGG\x01\0\0\0changed")
             with self.assertRaisesRegex(ValueError, "checksum"):
                 plan(directory)

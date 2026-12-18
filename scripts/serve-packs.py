@@ -6,6 +6,8 @@ from pathlib import Path
 import sys
 from urllib.parse import urlsplit
 
+from awpack.verify import PACK_FORMAT, PACK_SUFFIX
+
 
 class Preview(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
@@ -39,9 +41,12 @@ if __name__ == "__main__":
     port = int(sys.argv[2])
     manifest = directory / "manifest.json"
     files = {"/__packs/manifest.json": manifest}
-    for pack in json.loads(manifest.read_text())["packs"].values():
+    catalog = json.loads(manifest.read_text())
+    if catalog["format"] != PACK_FORMAT:
+        raise ValueError(f"Expected an {PACK_FORMAT} catalog")
+    for pack in catalog["packs"].values():
         name = pack["file"]
-        if Path(name).name != name or not name.endswith(".v2.awpack"):
+        if Path(name).name != name or not name.endswith(PACK_SUFFIX):
             raise ValueError("Unexpected pack filename")
         files["/__packs/" + name] = directory / name
     with ThreadingHTTPServer(("127.0.0.1", port), Preview) as server:

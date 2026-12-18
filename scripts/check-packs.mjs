@@ -38,37 +38,46 @@ function frame(content) {
 const packs = {}, files = new Map(), stored = new Map(), downloads = [];
 for (const id of ['de_dust2', 'de_mirage', 'players']) {
   const header = { id, clientVersion: 1, scene: { sizes: [3] }, codecs: ['raw'] };
-  const pack = Buffer.concat([Buffer.from('AWGG'), Buffer.from([2, 0, 0, 0]),
+  const pack = Buffer.concat([Buffer.from('AWGG'), Buffer.from([1, 0, 0, 0]),
     frame(JSON.stringify(header)), frame(bytes([1, 2, 3]))]);
-  const file = id + '.v2.awpack';
+  const file = id + '.v1.awpack';
   files.set(file, pack);
   const sha256 = createHash('sha256').update(pack).digest('hex');
   packs[id] = { file, sha256, bytes: pack.length, clientVersion: 1 };
 }
 const dust = files.get(packs.de_dust2.file);
+const wrongVersion = Buffer.from(dust);
+wrongVersion.writeUInt32LE(2, 4);
+await assert.rejects(openPack(buffer(wrongVersion), 'de_dust2', 1), /Invalid pack/);
 await assert.rejects(openPack(buffer(dust), 'players', 1));
 await assert.rejects(openPack(buffer(dust.subarray(0, -1)), 'de_dust2', 1));
 await assert.rejects(openPack(buffer(Buffer.concat([dust, Buffer.alloc(1)])), 'de_dust2', 1));
 
-const origin = 'https://awpy.test', url = origin + '/packs/manifest.json';
+const origin = 'https://awpy.test', url = origin + '/v1/1/manifest.json';
 globalThis.location = { origin };
 globalThis.fetch = async (input) => {
-  if (input === url) return { ok: true, url, json: () => ({ format: 'awpack-v2', packs }) };
+  if (input === url) return { ok: true, url, json: () => ({ format: 'awpack-v1', packs }) };
   assert.equal(input.origin, origin);
+  assert.ok(input.pathname.startsWith('/v1/1/'));
   const file = input.pathname.split('/').pop();
   downloads.push(file);
   return new Response(files.get(file));
 };
+const cacheNames = new Set();
 globalThis.caches = {
-  open: async () => ({
-    match: async (key) => stored.has(key) ? new Response(stored.get(key)) : undefined,
-    put: async (key, response) => stored.set(key, await response.arrayBuffer()),
-    delete: async (key) => stored.delete(key),
-    keys: async () => [...stored.keys()].map((url) => ({ url })),
-  }),
+  open: async (name) => {
+    cacheNames.add(name);
+    return {
+      match: async (key) => stored.has(key) ? new Response(stored.get(key)) : undefined,
+      put: async (key, response) => stored.set(key, await response.arrayBuffer()),
+      delete: async (key) => stored.delete(key),
+      keys: async () => [...stored.keys()].map((url) => ({ url })),
+    };
+  },
 };
 const load = (id) => loadPack(url, id, new AbortController().signal);
 const [scene] = await Promise.all([load('de_dust2'), load('players')]);
+assert.deepEqual([...cacheNames], ['awpy-packs-v1']);
 assert.deepEqual(await scene.readBlock(0), bytes([1, 2, 3]));
 await load('players');
 await load('de_dust2');
@@ -82,4 +91,4 @@ globalThis.caches.open = async () => { throw Error('No storage'); };
 await load('players');
 files.set(packs.de_mirage.file, dust);
 await assert.rejects(load('de_mirage'), /checksum/);
-console.log('Verified v2 pack codecs, identity, checksums, cache reuse and recovery.');
+console.log('Verified v1 pack codecs, identity, checksums, cache reuse and recovery.');

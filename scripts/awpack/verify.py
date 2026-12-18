@@ -12,6 +12,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 MAPS = (ROOT / "maps.txt").read_text().split()
+PACK_VERSION = 1
+PACK_FORMAT = f"awpack-v{PACK_VERSION}"
+PACK_SUFFIX = f".v{PACK_VERSION}.awpack"
+PACK_HEADER = b"AWGG" + struct.pack("<I", PACK_VERSION)
 
 
 def require(condition, message):
@@ -106,9 +110,9 @@ def check_scene(scene, players):
 
 
 def verify(name, directory):
-    path = directory / f"{name}.v2.awpack"
+    path = directory / (name + PACK_SUFFIX)
     with path.open("rb") as stream:
-        require(stream.read(8) == b"AWGG\x02\0\0\0", "Unknown pack format")
+        require(stream.read(8) == PACK_HEADER, "Unknown pack format")
         header = json.loads(frame(stream))
         require(header["id"] == name, "Wrong pack ID")
         scene = header["scene"]
@@ -124,12 +128,12 @@ def verify(name, directory):
         digest = checksum.hexdigest()
     print(f"{name:14} {len(scene['sizes']):3} blocks {path.stat().st_size / 2**20:7.2f} MiB", flush=True)
     return {"file": path.name, "bytes": path.stat().st_size, "sha256": digest,
-            "clientVersion": header["clientVersion"], "tag": f"{name}-v2-{header['clientVersion']}"}
+            "clientVersion": header["clientVersion"], "tag": f"{name}-v{PACK_VERSION}-{header['clientVersion']}"}
 
 
 def write_manifest(directory, packs):
     require(len({p["clientVersion"] for p in packs.values()}) == 1, "Mixed game versions")
-    manifest = {"format": "awpack-v2", "packs": packs}
+    manifest = {"format": PACK_FORMAT, "packs": packs}
     temp = directory / "manifest.json.tmp"
     temp.write_text(json.dumps(manifest, indent=2) + "\n")
     temp.replace(directory / "manifest.json")

@@ -14,14 +14,14 @@ import re
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from verify import MAPS, require
+from verify import MAPS, PACK_FORMAT, PACK_HEADER, PACK_SUFFIX, PACK_VERSION, require
 
 
 def plan(directory, only=None):
     """Check all selected files before attempting any upload."""
     raw = (directory / "manifest.json").read_bytes()
     catalog = json.loads(raw)
-    require(catalog["format"] == "awpack-v2", "Expected a v2 catalog")
+    require(catalog["format"] == PACK_FORMAT, f"Expected an {PACK_FORMAT} catalog")
     packs = catalog["packs"]
     names = ["players", *([only] if only else MAPS)]
     require(set(names) <= packs.keys(), "Missing map or shared models")
@@ -32,15 +32,18 @@ def plan(directory, only=None):
         raw = (json.dumps(catalog, indent=2) + "\n").encode()
     else:
         require(set(names) == packs.keys(), "Unexpected catalog entries")
-    prefix = f"v2/{version}/"
+    prefix = f"v{PACK_VERSION}/{version}/"
     objects = []
     for name in names:
         pack = packs[name]
-        require(pack["clientVersion"] == version and pack["file"] == f"{name}.v2.awpack",
+        require(pack["clientVersion"] == version and pack["file"] == name + PACK_SUFFIX,
                 f"Unexpected filename or client build for {name}")
         path = directory / pack["file"]
         digest = hashlib.sha256()
         with path.open("rb") as stream:
+            header = stream.read(len(PACK_HEADER))
+            require(header == PACK_HEADER, f"Invalid {PACK_FORMAT} header in {path}")
+            digest.update(header)
             while chunk := stream.read(1024 * 1024):
                 digest.update(chunk)
         require(path.stat().st_size == pack["bytes"] and digest.hexdigest() == pack["sha256"],

@@ -1,6 +1,6 @@
 # Build an `.awpack` for awpy.gg
 
-Run these commands from the **awpygg repository root**. A map pack holds the static world, textures and lighting. The separate `players.v2.awpack` contains both teams, weapons, first-person arms and animation samples. The browser uses `manifest.json` to find and verify both files.
+Run these commands from the **awpygg repository root**. A map pack holds the static world, textures and lighting. The separate `players.v1.awpack` contains both teams, weapons, first-person arms and animation samples. The browser uses `manifest.json` to find and verify both files.
 
 ## Build Dust II
 
@@ -25,8 +25,8 @@ A successful build prints `Verified 2 packs` and leaves these files together.
 
 ```text
 scripts/awpack/out/de_dust2/
-  de_dust2.v2.awpack
-  players.v2.awpack
+  de_dust2.v1.awpack
+  players.v1.awpack
   manifest.json
 ```
 
@@ -100,7 +100,7 @@ uv run scripts/awpack/upload_r2.py scripts/awpack/out/all --bucket awpygg
 
 Run `unset CLOUDFLARE_API_TOKEN` when finished. A supplied token takes precedence over the S3 keys. With the token unset, the uploader still accepts `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` or prompts for them. Keep credentials out of Git and the website.
 
-Files go under `v2/<ClientVersion>/`. The uploader skips matching objects, stops on conflicts and writes the manifest last. A single-map upload creates `de_dust2.manifest.json` for Dust II. The full upload writes `manifest.json` in the same directory. The script prints the exact path.
+Files go under `v1/<ClientVersion>/`. The first component identifies the AWPACK format. The second identifies the installed CS2 build from `steam.inf`. For example, a full upload of build 2000955 produces `v1/2000955/manifest.json` with format `awpack-v1`. A Dust II preview writes `de_dust2.manifest.json` in the same directory. The uploader skips matching objects, stops on conflicts and writes the manifest last.
 
 For public hosting, configure a [custom domain](https://developers.cloudflare.com/r2/buckets/public-buckets/) and the [dashboard CORS rule](r2-cors.json). Set the awpygg Actions variable `AWPY_PACK_MANIFEST` to the full HTTPS URL of the chosen manifest and rebuild the site. Only distribute content you have permission to share.
 
@@ -108,5 +108,5 @@ For public hosting, configure a [custom domain](https://developers.cloudflare.co
 
 - [MapScene.cs](../local-cs2/MapScene.cs) reads a single static world node with CS2 lighting format 8.2. Materials use native mip levels up to 512 px, or the smallest available level when no smaller mip exists. The tested maps use 4096 px irradiance and directional lighting, 8192 px shadows, an HDR sky and native light probes.
 - [ReplayModels.cs](../local-cs2/ReplayModels.cs) and [ReplayEquipment.cs](../local-cs2/ReplayEquipment.cs) sample the rigs and animation clips. [VertexPool.cs](../local-cs2/VertexPool.cs) removes unused vertices and shares vertices only when their packed attributes match, preserving seams and skin weights.
-- The file begins with `AWGG` and a little-endian 32-bit format version of 2. Each frame has a little-endian 32-bit compressed byte count followed by one gzip member. The first expands to JSON with `id`, `clientVersion`, `scene`, `codecs` and `hashes`. The remaining frames correspond to the GPU blocks in `scene.sizes`.
+- The file begins with `AWGG` and a little-endian 32-bit format version of 1. Each frame has a little-endian 32-bit compressed byte count followed by one gzip member. The first expands to JSON with `id`, `clientVersion`, `scene`, `codecs` and `hashes`. The remaining frames correspond to the GPU blocks in `scene.sizes`.
 - The exporter chooses lossless byte layouts per block. Keep [the browser decoder](../../site/map3d/packs.js) and [Python verifier](verify.py) in sync when changing codecs. Run `python3 -m unittest discover -s scripts/awpack` and `make build` to check the formats without a CS2 installation.

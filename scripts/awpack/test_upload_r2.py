@@ -18,7 +18,7 @@ class BucketAccess(unittest.TestCase):
     @patch("upload_r2.object_head", return_value=None)
     def test_empty_bucket_check_is_read_only(self, head):
         s3 = Mock()
-        key = "v2/42/players.v2.awpack"
+        key = "v1/42/players.v1.awpack"
         check_access(s3, "awpygg", key)
         self.assertEqual(s3.mock_calls, [call.list_objects_v2(Bucket="awpygg", Prefix=key, MaxKeys=1)])
         head.assert_called_once_with(s3, "awpygg", key)

@@ -1,4 +1,5 @@
-// AWGG v2. Only imported when a deployment opts into detailed 3D assets.
+// The pack format is independent of the CS2 build and embedded scene versions.
+const packVersion = 1;
 const widths = { planes32: 32, planes36: 36, planes40: 40, predict36: 36, predict40: 40, delta32: 4 };
 
 export function decodeBlock(input, codec) {
@@ -45,7 +46,7 @@ async function unpack(bytes) {
 
 export async function openPack(buffer, id, version) {
   const view = new DataView(buffer);
-  if (view.getUint32(0) !== 0x41574747 || view.getUint32(4, true) !== 2) throw Error('Invalid pack.');
+  if (view.getUint32(0) !== 0x41574747 || view.getUint32(4, true) !== packVersion) throw Error('Invalid pack.');
   let pos = 8;
   function frame() {
     const length = view.getUint32(pos, true);
@@ -77,7 +78,7 @@ async function download(url, pack, signal, progress) {
   const key = prefix + pack.sha256;
   let cache;
   try {
-    cache = await caches.open('awpy-packs-v2');
+    cache = await caches.open(`awpy-packs-v${packVersion}`);
     const hit = await cache.match(key);
     if (hit) {
       const bytes = await hit.arrayBuffer();
@@ -123,13 +124,13 @@ export async function loadPack(manifest, id, signal, progress) {
   catalog ??= fetch(manifest, { cache: 'no-cache', credentials: 'omit' }).then(async (response) => {
     if (!response.ok) throw Error('3D catalog unavailable.');
     const data = await response.json();
-    if (data.format !== 'awpack-v2') throw Error('Unsupported 3D catalog.');
+    if (data.format !== `awpack-v${packVersion}`) throw Error('Unsupported 3D catalog.');
     return { base: response.url, packs: data.packs };
   }).catch((error) => { catalog = null; throw error; });
   const { base, packs } = await catalog;
   signal.throwIfAborted();
   const pack = packs[id];
-  if (!pack || pack.file !== id + '.v2.awpack' || !/^[a-f0-9]{64}$/.test(pack.sha256) ||
+  if (!pack || pack.file !== `${id}.v${packVersion}.awpack` || !/^[a-f0-9]{64}$/.test(pack.sha256) ||
       !Number.isSafeInteger(pack.bytes) || pack.bytes <= 0 || pack.bytes > 512 * 2 ** 20 ||
       pack.clientVersion !== packs.players?.clientVersion) throw Error('Missing or mismatched 3D pack.');
   const bytes = await download(new URL(pack.file, base), pack, signal, progress);

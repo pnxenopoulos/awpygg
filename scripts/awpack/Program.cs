@@ -5,6 +5,7 @@ using System.Text.Json;
 
 // A pack starts with AWGG and a little-endian u32 format version. Each
 // frame is a little-endian u32 byte count followed by one gzip member.
+const int PackVersion = 1;
 if (args.Length != 3)
 {
     Console.Error.WriteLine("Usage: Pack <game/csgo> <map ID or players> <output directory>");
@@ -33,7 +34,7 @@ var hashes = Enumerable.Range(0, input.BlockCount)
     .Select(i => Convert.ToHexStringLower(SHA256.HashData(input.Block(i).Span))).ToArray();
 
 Directory.CreateDirectory(output);
-var file = Path.Combine(output, $"{id}.v2.awpack");
+var file = Path.Combine(output, $"{id}.v{PackVersion}.awpack");
 var temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
 try
 {
@@ -70,7 +71,7 @@ try
             }
             frames[i] = bytes;
         });
-        writer.Write(2);
+        writer.Write(PackVersion);
         Frame(writer, Gzip(JsonSerializer.SerializeToUtf8Bytes(new { id, clientVersion = version, scene, codecs, hashes })));
         foreach (var bytes in frames) Frame(writer, bytes);
     }
