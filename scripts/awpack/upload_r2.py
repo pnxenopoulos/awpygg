@@ -116,19 +116,44 @@ def client():
                                       retries={"mode": "standard", "max_attempts": 5}))
 
 
+def object_head(s3, bucket, key):
+    from botocore.exceptions import ClientError
+
+    try:
+        return s3.head_object(Bucket=bucket, Key=key)
+    except ClientError as error:
+        if error.response["Error"]["Code"] in ("404", "NoSuchKey", "NotFound"):
+            return None
+        raise
+
+
+def check_access(s3, bucket, key):
+    # List requests can return a specific S3 error code where HEAD gives only a
+    # status. Limit the check to the first planned object, even on an empty bucket.
+    s3.list_objects_v2(Bucket=bucket, Prefix=key, MaxKeys=1)
+    object_head(s3, bucket, key)
+
+
+def r2_error(bucket, error):
+    code = error.response["Error"]["Code"]
+    message = f"R2 {error.operation_name} failed for bucket '{bucket}' ({code})."
+    if code in ("403", "AccessDenied", "NoSuchBucket"):
+        return (f"{message} Check that --bucket exactly matches the bucket allowed by your "
+                "R2 token, with Object Read & Write access in the account set by R2_ACCOUNT_ID.")
+    if code in ("SignatureDoesNotMatch", "InvalidAccessKeyId"):
+        return f"{message} Check the R2 credentials and account ID. CLOUDFLARE_API_TOKEN takes precedence."
+    return message
+
+
 def upload(s3, bucket, objects):
     from boto3.s3.transfer import TransferConfig
-    from botocore.exceptions import ClientError
 
     transfer = TransferConfig(multipart_chunksize=16 * 1024**2, max_concurrency=4)
     for key, source, size, digest in objects:
         def matches():
-            try:
-                head = s3.head_object(Bucket=bucket, Key=key)
-            except ClientError as error:
-                if error.response["Error"]["Code"] in ("404", "NoSuchKey", "NotFound"):
-                    return False
-                raise
+            head = object_head(s3, bucket, key)
+            if head is None:
+                return False
             require(head["ContentLength"] == size and head["Metadata"].get("sha256") == digest,
                     f"Existing object differs at {key}. Stopping to protect this build.")
             return True
@@ -153,15 +178,26 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path, help="Directory containing the verified pack manifest")
     parser.add_argument("--map", choices=MAPS, help="Upload one map and shared models with a separate preview manifest")
     parser.add_argument("--bucket", help="Upload to this existing R2 bucket. Omit for a local check.")
+    parser.add_argument("--check-access", action="store_true", help="Check R2 list and read access without uploading")
     args = parser.parse_args()
+    if args.check_access and not args.bucket:
+        parser.error("--check-access requires --bucket")
     objects = plan(args.directory, args.map)
     print(f"Verified {len(objects) - 1} packs ({sum(o[2] for o in objects) / 2**20:.2f} MiB)")
     if args.bucket:
+        from botocore.exceptions import ClientError
+
         try:
             s3 = client()
+            if args.check_access:
+                check_access(s3, args.bucket, objects[0][0])
+                print(f"R2 list and read checks passed for '{args.bucket}'. No writes attempted.")
+            else:
+                upload(s3, args.bucket, objects)
+        except ClientError as error:
+            parser.error(r2_error(args.bucket, error))
         except ValueError as error:
             parser.error(str(error))
-        upload(s3, args.bucket, objects)
     else:
         print("Local check only. No upload requested.")
     print("Manifest path /" + objects[-1][0])

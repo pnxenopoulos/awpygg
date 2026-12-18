@@ -3,15 +3,33 @@ from io import BytesIO
 import json
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 from urllib.error import HTTPError
 
-from upload_r2 import credentials
+from upload_r2 import check_access, credentials, r2_error
 
 
 ACCOUNT = "a" * 32
 TOKEN_ID = "b" * 32
 API = "https://api.cloudflare.com/client/v4"
+
+
+class BucketAccess(unittest.TestCase):
+    @patch("upload_r2.object_head", return_value=None)
+    def test_empty_bucket_check_is_read_only(self, head):
+        s3 = Mock()
+        key = "v2/42/players.v2.awpack"
+        check_access(s3, "awpygg", key)
+        self.assertEqual(s3.mock_calls, [call.list_objects_v2(Bucket="awpygg", Prefix=key, MaxKeys=1)])
+        head.assert_called_once_with(s3, "awpygg", key)
+
+    def test_forbidden_identifies_bucket_and_scope(self):
+        error = Mock(operation_name="HeadObject", response={"Error": {"Code": "403", "Message": "private"}})
+        message = r2_error("wrong-bucket", error)
+        self.assertIn("wrong-bucket", message)
+        self.assertIn("--bucket", message)
+        self.assertIn("Object Read & Write", message)
+        self.assertNotIn("private", message)
 
 
 def response(status="active", token_id=TOKEN_ID):

@@ -71,7 +71,7 @@ python3 scripts/awpack/verify.py "$out" --map de_dust2
 
 ## Upload to R2
 
-This step is optional. Use [uv](https://docs.astral.sh/uv/) to run [upload_r2.py](upload_r2.py). Omit `--bucket` for a local check. Replace `awpygg-assets` with the name of your existing bucket in the default R2 jurisdiction.
+This step is optional. Use [uv](https://docs.astral.sh/uv/) to run [upload_r2.py](upload_r2.py). Omit `--bucket` for a local check. The examples use the R2 bucket `awpygg` in the default jurisdiction. Use the exact bucket name covered by the token, even when the public hostname is `assets.awpy.gg`.
 
 Create an [R2 API token](https://developers.cloudflare.com/r2/api/tokens/) with **Object Read & Write** access scoped to the bucket. Set these two variables in Bash or WSL. Paste the raw token value at the hidden prompt.
 
@@ -88,11 +88,14 @@ The uploader verifies the account or user token with Cloudflare and [derives the
 # Local check of the Dust II build
 uv run scripts/awpack/upload_r2.py scripts/awpack/out/de_dust2 --map de_dust2
 
+# Check list and read access without writing to the bucket
+uv run scripts/awpack/upload_r2.py scripts/awpack/out/all --bucket awpygg --check-access
+
 # Upload Dust II and the shared pack
-uv run scripts/awpack/upload_r2.py scripts/awpack/out/de_dust2 --map de_dust2 --bucket awpygg-assets
+uv run scripts/awpack/upload_r2.py scripts/awpack/out/de_dust2 --map de_dust2 --bucket awpygg
 
 # Upload the complete set after building MAP=all
-uv run scripts/awpack/upload_r2.py scripts/awpack/out/all --bucket awpygg-assets
+uv run scripts/awpack/upload_r2.py scripts/awpack/out/all --bucket awpygg
 ```
 
 Run `unset CLOUDFLARE_API_TOKEN` when finished. A supplied token takes precedence over the S3 keys. With the token unset, the uploader still accepts `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` or prompts for them. Keep credentials out of Git and the website.
