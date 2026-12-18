@@ -43,6 +43,8 @@ In **3D**, follow a player in first person to see the same zoom changes, a circu
 
 Open a demo and choose **3D** in **Tactical map**. Supported maps are Ancient, Anubis, Cache, Cbble, Dust II, Inferno, Mirage, Nuke, Overpass, Train and Vertigo. Other maps keep the 2D replay. Without spatial data, some plant support calculations are unavailable and the planter receives unassigned credit.
 
+On awpy.gg, the basic view opens immediately. Browsers with WebGPU and BC texture compression can also load detailed maps and animated models. The download prompt shows the size of each missing file. Choose **Download** to follow the transfer and preparation progress, or **Use basic 3D** to skip it. You can cancel a transfer or choose **Load detailed 3D** later. The browser verifies cached files before reuse and skips the prompt when both packs are available.
+
 Free flight starts above the map. Drag to look around, move with WASD, use Q/E to descend or climb and hold Shift to move faster. Shift-drag to pan and scroll to move forward or back. On touchscreens, pan with two fingers or pinch to move. Lower **Height** to cut away ceilings. Double-click a floor to move to eye height. Reset returns to the full overview.
 
 In **Radar**, click a row in **Players** or a player marker to open that player's stats. Choose **3D** beside **Radar** to explore maps with geometry.
@@ -68,7 +70,7 @@ make serve-packs MAP=de_dust2
 
 Open [the pack preview](http://127.0.0.1:4185/) and select **3D** in a Dust II demo. The exporter requires the .NET 10 SDK and Python 3.10 or newer. Use `CS2_DIR` to change the Steam path, `PACK_DIR` for a directory of existing packs or `PACK_PORT` to change the port. See the [hosted pack instructions](scripts/awpack/README.md#preview-existing-packs) to use a published manifest without a game installation.
 
-The pack reader needs WebGPU and BC texture compression. Opening **3D** requests only the selected map and shared models. The lightweight view remains available while loading or when a pack is missing. The browser verifies and caches compressed files by digest when storage permits. Dust II is 161.73 MiB and the shared pack is 79.19 MiB. Both can be reused across site updates. The packs target 512 px materials and 4096 px irradiance, preserve direct shadows and retain the exported animation samples losslessly. Picking and game statistics still use Awpy spatial data.
+Dust II is 161.73 MiB and the shared player pack is 79.19 MiB. The browser caches compressed files by digest when storage permits, so opening a second map only requires its map pack. Clearing site data or storage eviction can cause another prompt. The packs target 512 px materials and 4096 px irradiance, preserve direct shadows and retain the exported animation samples losslessly. Picking and game statistics still use Awpy spatial data.
 
 ### Dust II with local CS2 assets
 
@@ -101,7 +103,7 @@ The workflow builds the WASM package, verifies the replay fixture, and deploys `
 ### Replay map delivery
 
 - **Build.** `scripts/build-spatial.py` reads two pinned [Awpy data](https://github.com/pnxenopoulos/awpy-data) archives. Actions caches the archives outside `dist/` and the build checks their SHA-256 digests even on cache hits. Only the eleven selected navigation files and visibility meshes ship. The packer groups vertex bytes by position, delta-encodes triangle indices and gzip-compresses each file. The build decodes every file with the browser decoder and verifies the original SHA-256.
-- **First visit.** Opening the homepage loads no map binaries. When a demo opens, the worker requests its map's two files for plant support and win probability. It passes the decoded mesh to the viewer by transferring the buffer. Selecting **3D** loads the renderer scripts and styles and reuses that mesh. The public site uses the Awpy geometry and simplified figures. No demo uploads, game installation, .NET server or API are needed.
+- **First visit.** Opening the homepage loads no map binaries. When a demo opens, the worker requests its map's two files for plant support and win probability. It passes the decoded mesh to the viewer by transferring the buffer. Selecting **3D** loads the renderer scripts and styles and reuses that mesh. Supported browsers then request the detailed asset manifest. Demos stay in the browser.
 - **Repeat visits.** Each binary has a URL containing the format version and a hash of its original bytes. Changing the site or a different map leaves that URL alone. The worker keeps compressed public map files in the browser's [Cache Storage](https://developer.mozilla.org/en-US/docs/Web/API/Cache), verifies each read and replaces damaged or outdated entries. Clearing site data, storage eviction or disabled storage can cause another download. The cache contains no demos or personal data.
 - **Budget.** The Actions summary lists the compressed size of each map. The build checks limits of 4 MiB per map and 24 MiB for all map binaries combined. To update the source data, change the release and both archive digests in `scripts/build-spatial.py`. For an incompatible encoding change, bump the binary format prefix in the packer, loader and build check together.
 
@@ -109,8 +111,8 @@ The eleven maps currently total 20.83 MiB. Cold downloads range from 0.54 MiB fo
 
 ### Hosting detailed packs
 
-The default Pages build keeps the packs out of `dist/`. Run `make packs MAP=all` and follow the [R2 upload instructions](scripts/awpack/README.md#upload-to-r2), or copy the verified files and `manifest.json` from `scripts/awpack/out/all/` to a versioned directory on an HTTPS asset host. Serve the binary files unchanged and enable CORS for `https://awpy.gg`.
+The [Pages workflow](.github/workflows/deploy.yml) defaults to [the v1 manifest for CS2 build 2000955](https://assets.awpy.gg/v1/2000955/manifest.json). Only the URL is embedded in the site. The packs stay out of `dist/`. Local builds use basic 3D unless you supply `AWPY_PACK_MANIFEST` or use a preview server. See [testing live R2 downloads](scripts/awpack/README.md#test-live-r2-downloads) for a browser check before deploying.
 
-Set the Actions repository variable `AWPY_PACK_MANIFEST` to that directory's full manifest URL and build the site. A root-relative URL works for same-origin hosting. The website embeds the URL only. Leave the variable empty to use the lightweight viewer. Keep the previous directory available for cached deployments when switching to a new manifest.
+To switch builds, run `make packs MAP=all` and follow the [R2 upload instructions](scripts/awpack/README.md#upload-to-r2). Set the Actions repository variable `AWPY_PACK_MANIFEST` to the new manifest URL and redeploy, or update the workflow default. Serve the binary files unchanged and enable CORS for `https://awpy.gg`. Keep the previous directory available for cached deployments.
 
 awpy.gg is an independent community project with no affiliation with Valve. Valve retains all rights to its game content.

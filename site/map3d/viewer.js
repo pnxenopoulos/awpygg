@@ -7,6 +7,7 @@ import { CameraControls } from './controls.js';
 import { Figures, livePlayer } from './players.js';
 import { PlayerHud } from './player-hud.js';
 import { Minimap } from './minimap.js';
+import { PackPanel } from './pack-panel.js';
 import { webgpu } from './webgpu.js';
 import { webgl } from './webgl.js';
 
@@ -40,7 +41,7 @@ const template = `
         </button>
       </div>
     </div>
-    <progress class="scene-progress" aria-label="Loading 3D map textures" max="100" hidden></progress>
+    <div class="scene-packs"></div>
     <p class="scene-message" role="status" hidden></p>
   </div>
 `;
@@ -63,7 +64,12 @@ export class MapViewer {
     this.cut = get('input');
     this.height = get('output');
     this.message = get('.scene-message');
-    this.progress = get('.scene-progress');
+    this.manifest = document.querySelector('meta[name="awpy-packs"]')?.content;
+    this.panel = new PackPanel(get('.scene-packs'), () => this.loadDetails(), () => {
+      this.cancelDetails();
+      this.panel.basic();
+      this.redraw();
+    });
     this.scope = get('.scene-scope');
     this.scopeLabel = get('.scene-scope span');
     this.crosshair = get('.scene-crosshair');
@@ -95,8 +101,11 @@ export class MapViewer {
   }
 
   clear(text) {
-    this.cancelPlayers();
-    this.cancelSurface();
+    this.cancelDetails();
+    this.flash.style.opacity = '0';
+    this.scope.hidden = true;
+    this.crosshair.hidden = true;
+    this.hud.update(null);
     this.loadId = Symbol();
     this.root.classList.add('scene-loading');
     this.bounds = this.mesh = null;
@@ -109,8 +118,7 @@ export class MapViewer {
 
   async recover(node) {
     if (this.canvas !== node) return;
-    this.cancelPlayers();
-    this.cancelSurface();
+    this.cancelDetails();
     this.renderer = null;
     this.status('Switching to WebGL 2…');
     // A browser restarting its GPU process may briefly reject both contexts.
@@ -172,8 +180,6 @@ export class MapViewer {
   async load(buffer, radar, map) {
     this.clear('Preparing 3D map…');
     this.mapName = map;
-    this.detailed = !!document.querySelector('meta[name="awpy-packs"]') ||
-      (map === 'de_dust2' && document.querySelector('meta[name="awpy-local-cs2"]')?.content === map);
     const id = this.loadId;
     try {
       const mesh = decodeMesh(buffer);
@@ -199,53 +205,60 @@ export class MapViewer {
     this.root.classList.remove('scene-loading');
     this.status('');
     this.reset();
-    if (this.detailed && this.renderer.supportsCS2) this.loadSurface();
-    if (this.renderer.supportsCS2) this.loadPlayers();
+    if (this.renderer.supportsCS2) this.loadDetails();
   }
 
-  cancelPlayers() {
-    this.playerRequest?.abort();
-    this.renderer?.unloadPlayers?.();
-    this.flash.style.opacity = '0';
-    this.scope.hidden = true;
-    this.crosshair.hidden = true;
-    this.hud.update(null);
-  }
-
-  async loadPlayers() {
-    this.playerRequest = new AbortController();
-    const { signal } = this.playerRequest;
-    try {
-      await this.renderer.loadPlayers(signal);
-      if (signal.aborted) return;
-      this.redraw();
-    } catch (error) {
-      if (signal.aborted) return;
-      console.warn('Using simplified players.', error);
-    }
-  }
-
-  cancelSurface() {
+  cancelDetails() {
     this.request?.abort();
     this.request = null;
-    this.progress.hidden = true;
+    this.panel.show(null);
+    this.renderer?.unloadPlayers?.();
     this.renderer?.unloadCS2?.();
   }
 
-  async loadSurface() {
+  async loadDetails() {
     this.request = new AbortController();
     const { signal } = this.request;
-    this.progress.value = 0;
-    this.progress.hidden = false;
+    const { panel, manifest, mapName, renderer } = this;
     try {
-      await this.renderer.loadCS2(signal, (pct) => { this.progress.value = pct; }, this.mapName);
+      let packs;
+      if (manifest) {
+        panel.progress('Checking 3D assets…');
+        const { loadPacks } = await import('./packs.js');
+        signal.throwIfAborted();
+        packs = await loadPacks(manifest, mapName, signal,
+          (map, players) => panel.confirm(mapName, signal, map, players),
+          (received, total) => panel.downloading(received, total));
+        if (signal.aborted) return;
+        if (!packs) {
+          this.request = null;
+          panel.basic();
+          return;
+        }
+      }
+      // The local CS2 server exposes player models on every map but only one world.
+      const world = manifest || document.querySelector('meta[name="awpy-local-cs2"]')?.content === mapName;
+      const sizes = packs?.map(({ scene }) => scene.sizes.reduce((a, b) => a + b, 0)) ?? [world ? 1 : 0, 1];
+      const done = [0, 0];
+      const preparing = (i, pct) => {
+        if (signal.aborted) return;
+        done[i] = pct * sizes[i];
+        const value = Math.floor((done[0] + done[1]) / (sizes[0] + sizes[1]));
+        panel.progress('Preparing 3D', value + '%', value);
+      };
+      preparing(0, 0);
+      await Promise.all([
+        world && renderer.loadCS2(signal, (pct) => preparing(0, pct), packs?.[0]),
+        renderer.loadPlayers(signal, (pct) => preparing(1, pct), packs?.[1]),
+      ]);
       if (signal.aborted) return;
       this.request = null;
-      this.progress.hidden = true;
+      panel.show(null);
     } catch (error) {
       if (signal.aborted) return;
-      console.warn('Map textures unavailable. Showing geometry.', error);
-      this.cancelSurface();
+      console.warn('Using basic 3D.', error);
+      this.cancelDetails();
+      panel.basic(true);
     }
     this.redraw();
   }

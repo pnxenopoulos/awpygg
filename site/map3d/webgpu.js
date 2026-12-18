@@ -114,10 +114,10 @@ export async function webgpu(canvas, adapter, lost) {
     supportsCS2: bc,
     get playersReady() { return !!agents; },
     get busy() { return inFlight >= 2; },
-    async loadPlayers(signal) {
+    async loadPlayers(signal, progress, pack) {
       const { prepareAgents } = await import('./agents.js');
       signal.throwIfAborted();
-      const models = await prepareAgents(device, format, uniforms, shadow, sampler, signal);
+      const models = await prepareAgents(device, format, uniforms, shadow, sampler, signal, progress, pack);
       if (signal.aborted) {
         models.destroy();
         signal.throwIfAborted();
@@ -128,10 +128,10 @@ export async function webgpu(canvas, adapter, lost) {
       agents?.destroy();
       agents = null;
     },
-    async loadCS2(signal, progress, map = 'de_dust2') {
+    async loadCS2(signal, progress, pack) {
       const { prepareDust } = await import('./dust2.js');
       signal.throwIfAborted();
-      const model = await prepareDust(device, format, uniforms, shadow, sampler, signal, progress, map);
+      const model = await prepareDust(device, format, uniforms, shadow, sampler, signal, progress, pack);
       if (signal.aborted) {
         model.destroy();
         signal.throwIfAborted();

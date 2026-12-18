@@ -4,17 +4,11 @@ async function local(path, signal) {
   return response;
 }
 
-export async function sceneData(id, signal, progress) {
-  const manifest = document.querySelector('meta[name="awpy-packs"]')?.content;
-  if (manifest) {
-    const { loadPack } = await import('./packs.js');
-    const pack = await loadPack(manifest, id, signal, (ratio) => progress?.(Math.floor(ratio * 70)));
-    return { ...pack, uploadProgress: (pct) => progress?.(70 + Math.floor(pct * 0.3)) };
-  }
+export async function sceneData(id, signal) {
   const path = id === 'players' ? 'players/' : '';
   const scene = await (await local(path + 'scene', signal)).json();
   const readBlock = async (i) => (await local(path + 'blocks/' + i, signal)).arrayBuffer();
-  return { scene, readBlock, uploadProgress: progress };
+  return { scene, readBlock };
 }
 
 export function localResources(device) {

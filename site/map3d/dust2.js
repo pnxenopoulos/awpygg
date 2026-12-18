@@ -23,7 +23,7 @@ function visible(frustum, box) {
     x * box[x < 0 ? 0 : 3] + y * box[y < 0 ? 1 : 4] + z * box[z < 0 ? 2 : 5] + d >= 0);
 }
 
-export async function prepareDust(device, format, scene, shadow, sampler, signal, progress, map) {
+export async function prepareDust(device, format, scene, shadow, sampler, signal, progress, pack) {
   const { uniform, texture, upload, destroy } = localResources(device);
   function solid(...pixel) {
     const image = texture(1, 1, 'rgba8unorm');
@@ -32,7 +32,7 @@ export async function prepareDust(device, format, scene, shadow, sampler, signal
   }
 
   try {
-    const { scene: data, readBlock, uploadProgress } = await sceneData(map, signal, progress);
+    const { scene: data, readBlock } = pack ?? await sceneData('map', signal);
     if (data.version !== 1) throw Error('Incompatible local CS2 reader.');
     const module = device.createShaderModule({ code: dustShader });
     const sky = await device.createRenderPipelineAsync({
@@ -63,7 +63,7 @@ export async function prepareDust(device, format, scene, shadow, sampler, signal
     });
     const [single, double] = await Promise.all([surface('back'), surface('none')]);
     const { materials, sun } = data;
-    const { vertices, indices, views, extraLight } = await upload(data, vertexStride, signal, readBlock, uploadProgress);
+    const { vertices, indices, views, extraLight } = await upload(data, vertexStride, signal, readBlock, progress);
     const bind = (pipeline, group, entries) => device.createBindGroup({
       layout: pipeline.getBindGroupLayout(group),
       entries: entries.map((resource, binding) => ({ binding, resource })),

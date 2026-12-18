@@ -72,21 +72,24 @@ async function valid(bytes, pack) {
   return Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('') === pack.sha256;
 }
 
-async function download(url, pack, signal, progress) {
-  // CacheStorage is optional. A full quota or private browsing must not break playback.
+async function cached(pack, cache) {
   const prefix = new URL('/__awpy_pack/' + pack.file + '/', location.origin).href;
   const key = prefix + pack.sha256;
-  let cache;
+  const entry = { pack, prefix, key };
   try {
-    cache = await caches.open(`awpy-packs-v${packVersion}`);
-    const hit = await cache.match(key);
+    const hit = await cache?.match(key);
     if (hit) {
       const bytes = await hit.arrayBuffer();
-      if (await valid(bytes, pack)) return bytes;
-      await cache.delete(key);
+      if (await valid(bytes, pack)) entry.bytes = bytes;
+      else await cache.delete(key);
     }
-  } catch { cache = null; }
+  } catch { /* A failed cache read counts as a missing pack. */ }
+  return entry;
+}
+
+async function download(base, { pack, prefix, key }, cache, signal, progress) {
   signal.throwIfAborted();
+  const url = new URL(pack.file, base);
   const response = await fetch(url, { signal, cache: 'no-store', credentials: 'omit' });
   if (!response.ok) throw Error('3D pack unavailable.');
   const reader = response.body.getReader();
@@ -101,7 +104,7 @@ async function download(url, pack, signal, progress) {
     }
     result.set(value, received);
     received += value.length;
-    progress?.(received / result.length);
+    progress(value.length);
   }
   if (received !== result.length) throw Error('3D pack checksum mismatch.');
   const bytes = result.buffer;
@@ -118,22 +121,39 @@ async function download(url, pack, signal, progress) {
   return bytes;
 }
 
-let catalog;
-export async function loadPack(manifest, id, signal, progress) {
-  // The map and players start together and must use the same catalog revision.
-  catalog ??= fetch(manifest, { cache: 'no-cache', credentials: 'omit' }).then(async (response) => {
-    if (!response.ok) throw Error('3D catalog unavailable.');
-    const data = await response.json();
-    if (data.format !== `awpack-v${packVersion}`) throw Error('Unsupported 3D catalog.');
-    return { base: response.url, packs: data.packs };
-  }).catch((error) => { catalog = null; throw error; });
-  const { base, packs } = await catalog;
+// Inspect both files before asking. A corrupt file needs the same consent as a cache miss.
+export async function loadPacks(manifest, map, signal, confirm, progress) {
+  const response = await fetch(manifest, { signal, cache: 'no-cache', credentials: 'omit' });
+  if (!response.ok) throw Error('3D catalog unavailable.');
+  const { format, packs } = await response.json();
+  if (format !== `awpack-v${packVersion}`) throw Error('Unsupported 3D catalog.');
+  const ids = [map, 'players'];
+  for (const id of ids) {
+    const pack = packs[id];
+    if (!pack || pack.file !== `${id}.v${packVersion}.awpack` || !/^[a-f0-9]{64}$/.test(pack.sha256) ||
+        !Number.isSafeInteger(pack.bytes) || pack.bytes <= 0 || pack.bytes > 512 * 2 ** 20 ||
+        !Number.isSafeInteger(pack.clientVersion) || pack.clientVersion !== packs.players?.clientVersion)
+      throw Error('Missing or mismatched 3D pack.');
+  }
+  let cache;
+  try {
+    cache = await caches.open(`awpy-packs-v${packVersion}`);
+  } catch { /* CacheStorage may be disabled. */ }
+  const entries = await Promise.all(ids.map((id) => cached(packs[id], cache)));
   signal.throwIfAborted();
-  const pack = packs[id];
-  if (!pack || pack.file !== `${id}.v${packVersion}.awpack` || !/^[a-f0-9]{64}$/.test(pack.sha256) ||
-      !Number.isSafeInteger(pack.bytes) || pack.bytes <= 0 || pack.bytes > 512 * 2 ** 20 ||
-      pack.clientVersion !== packs.players?.clientVersion) throw Error('Missing or mismatched 3D pack.');
-  const bytes = await download(new URL(pack.file, base), pack, signal, progress);
+  const missing = entries.map((entry) => entry.bytes ? 0 : entry.pack.bytes);
+  const total = missing[0] + missing[1];
+  if (total && !await confirm(...missing)) return null;
   signal.throwIfAborted();
-  return openPack(bytes, id, pack.clientVersion);
+  let received = 0;
+  const report = (count) => {
+    received += count;
+    if (!signal.aborted) progress?.(received, total);
+  };
+  if (total) report(0);
+  return Promise.all(entries.map(async (entry, i) => {
+    const bytes = entry.bytes ?? await download(response.url, entry, cache, signal, report);
+    signal.throwIfAborted();
+    return openPack(bytes, ids[i], entry.pack.clientVersion);
+  }));
 }

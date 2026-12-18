@@ -7,11 +7,15 @@ from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
 from urllib.parse import urljoin, urlsplit
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from awpack.verify import MAPS, PACK_FORMAT, PACK_SUFFIX
 
 DEST = Path(__file__).resolve().parents[1] / "wasm/target/packs"
+
+
+def request(url):
+    return Request(url, headers={"User-Agent": "awpygg/1 (https://awpy.gg)"})
 
 
 def valid(path, pack):
@@ -25,7 +29,7 @@ def valid(path, pack):
 
 
 def fetch(names, url):
-    with urlopen(url, timeout=30) as response:
+    with urlopen(request(url), timeout=30) as response:
         base = response.url
         manifest = json.load(response)
     packs = manifest["packs"]
@@ -48,7 +52,7 @@ def fetch(names, url):
                     continue
                 print(f"Fetching {name} ({pack['bytes'] / 2**20:.2f} MiB)", flush=True)
                 temp = Path(tmp) / target.name
-                with urlopen(urljoin(base, target.name), timeout=120) as response, temp.open("wb") as output:
+                with urlopen(request(urljoin(base, target.name)), timeout=120) as response, temp.open("wb") as output:
                     shutil.copyfileobj(response, output)
                 if not valid(temp, pack):
                     raise ValueError("Unexpected pack checksum for " + name)

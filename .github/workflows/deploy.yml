@@ -39,7 +39,7 @@ jobs:
       - name: Build site and verify replay, map checksums and download sizes
         env:
           AWPY_ARCHIVE_CACHE: ${{ runner.temp }}/awpy-data
-          AWPY_PACK_MANIFEST: ${{ vars.AWPY_PACK_MANIFEST }}
+          AWPY_PACK_MANIFEST: ${{ vars.AWPY_PACK_MANIFEST || 'https://assets.awpy.gg/v1/2000955/manifest.json' }}
         run: make build
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

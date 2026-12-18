@@ -103,12 +103,12 @@ const attributes = ['float32x3', 'float32x2', 'snorm8x4', 'snorm8x4', 'uint8x4',
     format, shaderLocation, offset: [0, 12, 20, 24, 28, 32][shaderLocation],
   }));
 
-export async function prepareAgents(device, format, scene, shadow, sampler, signal) {
+export async function prepareAgents(device, format, scene, shadow, sampler, signal, progress, pack) {
   const { upload, buffer, uniform, texture, destroy } = localResources(device);
   try {
-    const { scene: data, readBlock } = await sceneData('players', signal);
+    const { scene: data, readBlock } = pack ?? await sceneData('players', signal);
     if (data.version !== 2) throw Error('Incompatible player data.');
-    const { views, vertices, indices, poses } = await upload(data, 36, signal, readBlock);
+    const { views, vertices, indices, poses } = await upload(data, 36, signal, readBlock, progress);
     function solid(r, g, b) {
       const image = texture(1, 1, 'rgba8unorm');
       device.queue.writeTexture({ texture: image }, new Uint8Array([r, g, b, 255]), {}, [1, 1]);

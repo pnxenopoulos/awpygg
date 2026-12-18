@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import { decodeBlock, loadPack, openPack } from '../dist/map3d/packs.js';
+import { decodeBlock, loadPacks, openPack } from '../dist/map3d/packs.js';
 
 const bytes = (array) => Uint8Array.from(array).buffer;
 const buffer = (b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
@@ -75,20 +75,55 @@ globalThis.caches = {
     };
   },
 };
-const load = (id) => loadPack(url, id, new AbortController().signal);
-const [scene] = await Promise.all([load('de_dust2'), load('players')]);
+const prompts = [], progress = [];
+const load = (map, allow = true, signal = new AbortController().signal) =>
+  loadPacks(url, map, signal, (...sizes) => {
+    prompts.push(sizes);
+    return allow;
+  }, (received, total) => progress.push([received, total]));
+const sizes = [packs.de_dust2.bytes, packs.players.bytes];
+const total = sizes[0] + sizes[1];
+assert.equal(await load('de_dust2', false), null);
+assert.deepEqual(prompts, [sizes]);
+assert.deepEqual(downloads, []);
+assert.deepEqual(progress, []);
+const [scene, players] = await load('de_dust2');
 assert.deepEqual([...cacheNames], ['awpy-packs-v1']);
 assert.deepEqual(await scene.readBlock(0), bytes([1, 2, 3]));
-await load('players');
+assert.deepEqual(await players.readBlock(0), bytes([1, 2, 3]));
+assert.deepEqual(progress[0], [0, total]);
+assert.deepEqual(progress.at(-1), [total, total]);
+assert.ok(progress.every(([n, size], i) => size === total && (!i || n >= progress[i - 1][0])));
+assert.equal(downloads.length, 2);
+// A verified pair needs neither a prompt nor a network download.
 await load('de_dust2');
+assert.deepEqual(prompts, [sizes, sizes]);
+assert.equal(downloads.length, 2);
+assert.equal(await load('de_mirage', false), null);
+assert.deepEqual(prompts.at(-1), [packs.de_mirage.bytes, 0]);
 assert.equal(downloads.length, 2);
 const damaged = [...stored.keys()].find((key) => key.endsWith(packs.de_dust2.sha256));
 stored.set(damaged, new ArrayBuffer(dust.length));
+assert.equal(await load('de_dust2', false), null);
+assert.deepEqual(prompts.at(-1), [sizes[0], 0]);
+assert.equal(downloads.length, 2);
 await load('de_dust2');
 assert.equal(downloads.length, 3);
+assert.deepEqual(progress.at(-1), [sizes[0], sizes[0]]);
+const controller = new AbortController();
+await assert.rejects(loadPacks(url, 'de_mirage', controller.signal, () => {
+  controller.abort();
+  return true;
+}), { name: 'AbortError' });
+assert.equal(downloads.length, 3);
 await assert.rejects(load('de_unknown'));
+packs.players.clientVersion++;
+await assert.rejects(load('de_dust2'), /mismatched/);
+packs.players.clientVersion--;
 globalThis.caches.open = async () => { throw Error('No storage'); };
-await load('players');
+await load('de_dust2');
+assert.deepEqual(prompts.at(-1), sizes);
+assert.equal(downloads.length, 5);
 files.set(packs.de_mirage.file, dust);
 await assert.rejects(load('de_mirage'), /checksum/);
-console.log('Verified v1 pack codecs, identity, checksums, cache reuse and recovery.');
+console.log('Verified v1 packs, download consent, progress, checksums, cache reuse and recovery.');

@@ -46,7 +46,7 @@ With the [site build tools](../../README.md#run-locally) installed, use the same
 make serve-packs MAP=de_dust2
 ```
 
-Open [the local preview](http://127.0.0.1:4185/), load a matching demo and select **3D**. The detailed renderer requires WebGPU and BC texture compression. Check that the map and player requests succeed in the browser's Network tab. On a cached replay the browser can reuse both packs. Stop the server with Ctrl+C.
+Open [the local preview](http://127.0.0.1:4185/), load a matching demo and select **3D**. The detailed renderer requires WebGPU and BC texture compression. Choose **Download** to load missing packs from the local server. Check that the map and player requests succeed in the browser's Network tab. On a cached replay the browser can reuse both packs. Stop the server with Ctrl+C.
 
 If you already have a directory containing the manifest and packs, use `make serve-packs PACK_DIR="/path/to/packs"`. To preview files from a trusted HTTPS host without a CS2 installation, set `AWPY_PACK_MANIFEST` to the full manifest URL and run
 
@@ -54,6 +54,18 @@ If you already have a directory containing the manifest and packs, use `make ser
 python3 scripts/fetch-packs.py de_dust2
 make serve-packs PACK_DIR=wasm/target/packs
 ```
+
+## Test live R2 downloads
+
+The bucket allows the `https://awpy.gg` origin. To test the local Pages build against live R2, run this optional check with a local demo from a supported map. It downloads one map and the shared pack into a temporary browser profile each run. For Dust II that totals about 241 MiB.
+
+```sh
+AWPY_PACK_MANIFEST=https://assets.awpy.gg/v1/2000955/manifest.json make build
+uv run --with playwright==1.65.0 playwright install chromium
+uv run scripts/check-live-packs.py /path/to/match.dem
+```
+
+The test serves `dist/` as `https://awpy.gg` inside isolated Chromium. Requests to `assets.awpy.gg` use real browser CORS checks. It verifies that Radar makes no R2 requests and that both files download only after consent. After a page reload, only the manifest should be requested. The demo stays local. This test runs separately from the offline pack checks in `make build`.
 
 ## Export an individual file
 
@@ -102,7 +114,7 @@ Run `unset CLOUDFLARE_API_TOKEN` when finished. A supplied token takes precedenc
 
 Files go under `v1/<ClientVersion>/`. The first component identifies the AWPACK format. The second identifies the installed CS2 build from `steam.inf`. For example, a full upload of build 2000955 produces `v1/2000955/manifest.json` with format `awpack-v1`. A Dust II preview writes `de_dust2.manifest.json` in the same directory. The uploader skips matching objects, stops on conflicts and writes the manifest last.
 
-For public hosting, configure a [custom domain](https://developers.cloudflare.com/r2/buckets/public-buckets/) and the [dashboard CORS rule](r2-cors.json). Set the awpygg Actions variable `AWPY_PACK_MANIFEST` to the full HTTPS URL of the chosen manifest and rebuild the site. Only distribute content you have permission to share.
+For public hosting, configure a [custom domain](https://developers.cloudflare.com/r2/buckets/public-buckets/) and the [dashboard CORS rule](r2-cors.json). The [Pages workflow](../../.github/workflows/deploy.yml) defaults to `https://assets.awpy.gg/v1/2000955/manifest.json`. To override that default, set the awpygg Actions variable `AWPY_PACK_MANIFEST` to the full HTTPS URL of the chosen manifest and rebuild the site. Only distribute content you have permission to share.
 
 ## How the format works
 
