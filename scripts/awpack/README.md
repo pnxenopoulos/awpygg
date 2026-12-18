@@ -1,0 +1,98 @@
+# Build an `.awpack` for awpy.gg
+
+Run these commands from the **awpygg repository root**. A map pack holds the static world, textures and lighting. The separate `players.v2.awpack` contains both teams, weapons, first-person arms and animation samples. The browser uses `manifest.json` to find and verify both files.
+
+## Build Dust II
+
+Install the **.NET 10 SDK**, **Python 3.10+** and **Make**. Use a local Steam installation of CS2. The exporter reads the game files and writes new files under `scripts/awpack/out/`. The first build restores [ValveResourceFormat](https://github.com/ValveResourceFormat/ValveResourceFormat) from NuGet. Allow several GiB of free disk space for all maps.
+
+On Ubuntu or WSL, run
+
+```sh
+make packs MAP=de_dust2
+```
+
+The default Steam path is `/mnt/c/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/game/csgo`. For a different Steam library, set the path before running Make.
+
+```sh
+export CS2_DIR="/path/to/Counter-Strike Global Offensive/game/csgo"
+make packs MAP=de_dust2
+```
+
+Check that `$CS2_DIR` contains `steam.inf`, `pak01_dir.vpk` and `maps/de_dust2.vpk`. The reader also opens `$CS2_DIR/../core/pak01_dir.vpk`. Let Steam finish updating before you start.
+
+A successful build prints `Verified 2 packs` and leaves these files together.
+
+```text
+scripts/awpack/out/de_dust2/
+  de_dust2.v2.awpack
+  players.v2.awpack
+  manifest.json
+```
+
+Use any [supported map ID](maps.txt) in place of `de_dust2`. To build all eleven maps and one shared pack, run
+
+```sh
+make packs MAP=all
+```
+
+The full set goes into `scripts/awpack/out/all/`. Set `PACK_DIR` to override the output location. Use a separate directory per set because rebuilding replaces the manifest for that directory. Generated assets stay out of Git and the Pages artifact.
+
+## Preview existing packs
+
+With the [site build tools](../../README.md#run-locally) installed, use the same `MAP` value as the build.
+
+```sh
+make serve-packs MAP=de_dust2
+```
+
+Open [the local preview](http://127.0.0.1:4185/), load a matching demo and select **3D**. The detailed renderer requires WebGPU and BC texture compression. Check that the map and player requests succeed in the browser's Network tab. On a cached replay the browser can reuse both packs. Stop the server with Ctrl+C.
+
+If you already have a directory containing the manifest and packs, use `make serve-packs PACK_DIR="/path/to/packs"`. To preview files from a trusted HTTPS host without a CS2 installation, set `AWPY_PACK_MANIFEST` to the full manifest URL and run
+
+```sh
+python3 scripts/fetch-packs.py de_dust2
+make serve-packs PACK_DIR=wasm/target/packs
+```
+
+## Export an individual file
+
+For a single binary, invoke the [.NET exporter](Program.cs) directly. This also works without Make. Use `players` in place of the map ID to build the shared file. The browser needs the verified manifest alongside both files.
+
+```sh
+out=scripts/awpack/out/de_dust2
+dotnet build scripts/awpack -c Release
+dotnet scripts/awpack/bin/Release/net10.0/Pack.dll "$CS2_DIR" de_dust2 "$out"
+dotnet scripts/awpack/bin/Release/net10.0/Pack.dll "$CS2_DIR" players "$out"
+python3 scripts/awpack/verify.py "$out" --map de_dust2
+```
+
+[verify.py](verify.py) independently decodes the blocks, validates texture sizes, draw ranges and indices, checks the original GPU buffer hashes, and writes the file sizes and SHA-256 digests into the manifest. The verifier rejects mixed CS2 client versions. If Steam changed builds mid-export, rebuild the set together. For a full set, omit `--map` from the verification command.
+
+## Upload to R2
+
+This step is optional. Use [uv](https://docs.astral.sh/uv/) to run [upload_r2.py](upload_r2.py). Omit `--bucket` for a local check. Replace `awpygg-assets` with the name of your existing bucket in the default R2 jurisdiction.
+
+```sh
+# Local check of the Dust II build
+uv run scripts/awpack/upload_r2.py scripts/awpack/out/de_dust2 --map de_dust2
+
+# Upload Dust II and the shared pack
+uv run scripts/awpack/upload_r2.py scripts/awpack/out/de_dust2 --map de_dust2 --bucket awpygg-assets
+
+# Upload the complete set after building MAP=all
+uv run scripts/awpack/upload_r2.py scripts/awpack/out/all --bucket awpygg-assets
+```
+
+The uploader prompts for a Cloudflare account ID and an [R2 access key pair](https://developers.cloudflare.com/r2/api/tokens/) with Object Read & Write access scoped to the bucket. It also accepts `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from the environment. Keep these credentials out of the site.
+
+Files go under `v2/<ClientVersion>/`. The uploader skips matching objects, stops on conflicts and writes the manifest last. A single-map upload creates `de_dust2.manifest.json` for Dust II. The full upload writes `manifest.json` in the same directory. The script prints the exact path.
+
+For public hosting, configure a [custom domain](https://developers.cloudflare.com/r2/buckets/public-buckets/) and the [dashboard CORS rule](r2-cors.json). Set the awpygg Actions variable `AWPY_PACK_MANIFEST` to the full HTTPS URL of the chosen manifest and rebuild the site. Only distribute content you have permission to share.
+
+## How the format works
+
+- [MapScene.cs](../local-cs2/MapScene.cs) reads a single static world node with CS2 lighting format 8.2. Materials use native mip levels up to 512 px, or the smallest available level when no smaller mip exists. The tested maps use 4096 px irradiance and directional lighting, 8192 px shadows, an HDR sky and native light probes.
+- [ReplayModels.cs](../local-cs2/ReplayModels.cs) and [ReplayEquipment.cs](../local-cs2/ReplayEquipment.cs) sample the rigs and animation clips. [VertexPool.cs](../local-cs2/VertexPool.cs) removes unused vertices and shares vertices only when their packed attributes match, preserving seams and skin weights.
+- The file begins with `AWGG` and a little-endian 32-bit format version of 2. Each frame has a little-endian 32-bit compressed byte count followed by one gzip member. The first expands to JSON with `id`, `clientVersion`, `scene`, `codecs` and `hashes`. The remaining frames correspond to the GPU blocks in `scene.sizes`.
+- The exporter chooses lossless byte layouts per block. Keep [the browser decoder](../../site/map3d/packs.js) and [Python verifier](verify.py) in sync when changing codecs. Run `python3 -m unittest discover -s scripts/awpack` and `make build` to check the formats without a CS2 installation.

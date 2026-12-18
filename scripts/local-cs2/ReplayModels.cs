@@ -9,14 +9,14 @@ using ValveResourceFormat.ResourceTypes.ModelAnimation2;
 using ValveResourceFormat.Serialization.KeyValues;
 using Material = ValveResourceFormat.ResourceTypes.Material;
 
-// Only the local replay page requests this bundle. Keep the controller's
-// position in demo coordinates and use in-place, third-person clips.
+// Keep the controller's position in demo coordinates and use in-place, third-person clips.
 sealed partial class ReplayModels : LocalBuffers
 {
     const string SkeletonPath = "animation/skeletons/characters/worldmodel.vnmskel";
     readonly List<int> vertices = [], indices = [], poses = [];
     readonly Dictionary<string, object> clips = [];
     readonly Dictionary<string, int> tracks;
+    readonly VertexPool<Vertex> pool = new();
     int vertexCount, indexCount, poseFloats;
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
@@ -24,7 +24,7 @@ sealed partial class ReplayModels : LocalBuffers
 
     public object Manifest { get; }
 
-    public ReplayModels(string directory)
+    public ReplayModels(string directory, int materialLimit = 512) : base(materialLimit)
     {
         using var package = new Package();
         package.Read(Path.Combine(directory, "pak01_dir.vpk"));
@@ -210,12 +210,12 @@ sealed partial class ReplayModels : LocalBuffers
                     packed[i - first] = new Vertex(positions[i], uv[i], Pack(normals[i], 1, true),
                         Pack(new(t.X, t.Y, t.Z), t.W, true), ids, Pack(new(w.X, w.Y, w.Z), w.W, false));
                 }
-                for (int i = 0; i < source.Length; i++) source[i] += vertexCount - first;
+                var added = pool.Compact(packed, source, first, vertexCount);
                 draws.Add(new { material = ReadMaterial(files, path, bones, inverse, item), first = indexCount, count = source.Length });
-                Append(vertices, MemoryMarshal.AsBytes(packed.AsSpan()));
+                Append(vertices, MemoryMarshal.AsBytes(packed.AsSpan(0, added)));
                 Append(indices, MemoryMarshal.AsBytes(source.AsSpan()));
                 indexCount += source.Length;
-                vertexCount += packed.Length;
+                vertexCount += added;
             }
         }
         if (draws.Count == 0) throw new InvalidDataException("Missing mesh " + parts[0]);
@@ -227,7 +227,7 @@ sealed partial class ReplayModels : LocalBuffers
         if (materialIds.TryGetValue(path, out var id)) return id;
         using var resource = files.LoadFileCompiled(path);
         if (resource?.DataBlock is not Material mat) throw new InvalidDataException(path);
-        int Texture(string key) => AddTexture(files, mat.TextureParams.GetValueOrDefault(key), item ? 512 : 1024);
+        int Texture(string key) => AddTexture(files, mat.TextureParams.GetValueOrDefault(key), item ? 512 : null);
         var eyes = new float[8];
         var hasEyes = mat.IntParams.GetValueOrDefault("F_EYEBALLS") == 1;
         if (hasEyes)

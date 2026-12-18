@@ -59,14 +59,14 @@ The geometry omits visual details such as moving doors. Smoke uses layered parti
 
 ### Detailed 3D packs
 
-The [awpygg-data releases](https://github.com/pnxenopoulos/awpygg-data/releases) contain a separate pack for each supported map and one shared pack for players, weapons, arms and animations. To try a Dust II replay without a local game installation, run
+The [AWPACK build guide](scripts/awpack/README.md) covers exporting one map or all eleven, verifying the files and uploading them to R2. To build Dust II and the shared player, weapon and animation pack from a local CS2 installation, run
 
 ```sh
-python3 scripts/fetch-packs.py de_dust2
-make serve-packs PACK_DIR=wasm/target/packs
+make packs MAP=de_dust2
+make serve-packs MAP=de_dust2
 ```
 
-Open [the pack preview](http://127.0.0.1:4185/) and select **3D** in a demo. For more maps, pass additional IDs to the fetch command or use `all` to download the full set (2054.49 MiB). The script pins a catalog revision and checks SHA-256 before reusing or installing a pack. If you built the files in a sibling [awpygg-data checkout](https://github.com/pnxenopoulos/awpygg-data/blob/main/detailed/README.md), plain `make serve-packs` reads its `.work/optimized` directory. Set `PACK_PORT` to change the preview port.
+Open [the pack preview](http://127.0.0.1:4185/) and select **3D** in a Dust II demo. The exporter requires the .NET 10 SDK and Python 3.10 or newer. Use `CS2_DIR` to change the Steam path, `PACK_DIR` for a directory of existing packs or `PACK_PORT` to change the port. See the [hosted pack instructions](scripts/awpack/README.md#preview-existing-packs) to use a published manifest without a game installation.
 
 The pack reader needs WebGPU and BC texture compression. Opening **3D** requests only the selected map and shared models. The lightweight view remains available while loading or when a pack is missing. The browser verifies and caches compressed files by digest when storage permits. Dust II is 161.73 MiB and the shared pack is 79.19 MiB. Both can be reused across site updates. The packs target 512 px materials and 4096 px irradiance, preserve direct shadows and retain the exported animation samples losslessly. Picking and game statistics still use Awpy spatial data.
 
@@ -109,8 +109,8 @@ The eleven maps currently total 20.83 MiB. Cold downloads range from 0.54 MiB fo
 
 ### Hosting detailed packs
 
-The default Pages build keeps the packs out of `dist/`. To enable them, run `python3 scripts/fetch-packs.py all` and copy the verified files and `manifest.json` from `wasm/target/packs/` to a versioned directory on an HTTPS asset host. Serve the binary files unchanged and enable CORS for `https://awpy.gg`. Direct GitHub release URLs block cross-origin browser reads.
+The default Pages build keeps the packs out of `dist/`. Run `make packs MAP=all` and follow the [R2 upload instructions](scripts/awpack/README.md#upload-to-r2), or copy the verified files and `manifest.json` from `scripts/awpack/out/all/` to a versioned directory on an HTTPS asset host. Serve the binary files unchanged and enable CORS for `https://awpy.gg`.
 
-Set the Actions repository variable `AWPY_PACK_MANIFEST` to that directory's full manifest URL and build the site. A root-relative URL works for same-origin hosting. The website embeds the URL only. Leave the variable empty to use the lightweight viewer. Keep the previous directory available for cached deployments when updating the catalog revision and checksum in `scripts/fetch-packs.py`.
+Set the Actions repository variable `AWPY_PACK_MANIFEST` to that directory's full manifest URL and build the site. A root-relative URL works for same-origin hosting. The website embeds the URL only. Leave the variable empty to use the lightweight viewer. Keep the previous directory available for cached deployments when switching to a new manifest.
 
 awpy.gg is an independent community project with no affiliation with Valve. Valve retains all rights to its game content.

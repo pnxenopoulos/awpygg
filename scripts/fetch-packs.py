@@ -1,15 +1,15 @@
-"""Fetch verified awpygg-data releases for a local preview or a static asset host."""
+"""Download verified packs from a trusted awpy.gg manifest for local preview."""
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
+from urllib.parse import urljoin, urlsplit
 from urllib.request import urlopen
 
-REPO = "pnxenopoulos/awpygg-data"
-REVISION = "24446c013cd45389977d86c83697c95bfc557b5b75d32bef6d13d675b94d687f"
-CATALOG_SHA256 = "546139c0af290def2e4533f98bbd39cea18a577b1fe780a07fee3347d2c83234"
+MAPS = Path(__file__).with_name("awpack").joinpath("maps.txt").read_text().split()
 DEST = Path(__file__).resolve().parents[1] / "wasm/target/packs"
 
 
@@ -23,13 +23,15 @@ def valid(path, pack):
     return sha.hexdigest() == pack["sha256"]
 
 
-def fetch(names):
-    with urlopen(f"https://raw.githubusercontent.com/{REPO}/{REVISION}/manifest.json", timeout=30) as r:
-        catalog = r.read()
-    if hashlib.sha256(catalog).hexdigest() != CATALOG_SHA256:
-        raise ValueError("Unexpected replay pack catalog")
-    manifest = json.loads(catalog)
+def fetch(names, url):
+    with urlopen(url, timeout=30) as response:
+        base = response.url
+        manifest = json.load(response)
     packs = manifest["packs"]
+    if (manifest["format"] != "awpack-v2" or "players" not in packs or
+            not set(packs) <= set(MAPS) | {"players"} or
+            len({p["clientVersion"] for p in packs.values()}) != 1):
+        raise ValueError("Unexpected replay pack catalog")
     wanted = set(packs) if names == ["all"] else set(names) | {"players"}
     if wanted - packs.keys():
         raise ValueError("Unknown packs: " + ", ".join(sorted(wanted - packs.keys())))
@@ -37,14 +39,15 @@ def fetch(names):
     with TemporaryDirectory(dir=DEST) as tmp:
         selected = {}
         for name, pack in packs.items():
+            if pack["file"] != f"{name}.v2.awpack":
+                raise ValueError("Unexpected filename for " + name)
             target = DEST / pack["file"]
             if not valid(target, pack):
                 if name not in wanted:
                     continue
                 print(f"Fetching {name} ({pack['bytes'] / 2**20:.2f} MiB)", flush=True)
-                url = f"https://github.com/{REPO}/releases/download/{pack['tag']}/{target.name}"
                 temp = Path(tmp) / target.name
-                with urlopen(url, timeout=120) as response, temp.open("wb") as output:
+                with urlopen(urljoin(base, target.name), timeout=120) as response, temp.open("wb") as output:
                     shutil.copyfileobj(response, output)
                 if not valid(temp, pack):
                     raise ValueError("Unexpected pack checksum for " + name)
@@ -60,4 +63,9 @@ def fetch(names):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("maps", nargs="+", help="Map IDs, for example de_dust2, or all")
-    fetch(parser.parse_args().maps)
+    parser.add_argument("--manifest", default=os.getenv("AWPY_PACK_MANIFEST"),
+                        help="Trusted manifest URL (defaults to AWPY_PACK_MANIFEST)")
+    args = parser.parse_args()
+    if not args.manifest or urlsplit(args.manifest).scheme not in ("http", "https"):
+        parser.error("Provide an absolute --manifest URL or set AWPY_PACK_MANIFEST")
+    fetch(args.maps, args.manifest)

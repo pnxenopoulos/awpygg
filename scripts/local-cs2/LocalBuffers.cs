@@ -3,8 +3,8 @@ using ValveResourceFormat;
 using ValveResourceFormat.IO;
 using ValveResourceFormat.ResourceTypes;
 
-// GPU buffers for the loopback viewer. Game resources stay in memory.
-abstract class LocalBuffers
+// The live preview and pack exporter share a reader with different texture budgets.
+abstract class LocalBuffers(int materialLimit)
 {
     protected readonly List<MemoryStream> blocks = [];
     protected readonly List<object> textures = [];
@@ -30,9 +30,10 @@ abstract class LocalBuffers
         blocks[ids[^1]].Write(bytes);
     }
 
-    protected int AddTexture(GameFileLoader loader, string? path, int limit = 1024, bool volume = false, bool mipmaps = true)
+    protected int AddTexture(GameFileLoader loader, string? path, int? maxSize = null, bool volume = false, bool mipmaps = true)
     {
         if (string.IsNullOrEmpty(path)) return -1;
+        var limit = maxSize ?? materialLimit;
         if (textureIds.TryGetValue(path, out var id)) return id;
         using var resource = loader.LoadFileCompiled(path);
         if (resource?.DataBlock is not Texture tex || (tex.Depth != 1 && !volume))
@@ -46,7 +47,10 @@ abstract class LocalBuffers
             _ => throw new InvalidDataException($"Unsupported {tex.Format} in {path}"),
         };
         int mip = 0;
-        while (mip + 1 < tex.NumMipLevels && Math.Max(tex.Width, tex.Height) >> mip > limit) mip++;
+        while (!volume && mip + 1 < tex.NumMipLevels && Math.Max(tex.Width, tex.Height) >> mip > limit) mip++;
+        // A few authored maps have no smaller mip. Preserve their final native
+        // level and flag the exception for consumers and the verifier.
+        var nativeFallback = !volume && (Math.Max(tex.Width, tex.Height) >> mip) > limit;
         var width = tex.Width >> mip;
         var height = tex.Height >> mip;
         var levels = new List<int>();
@@ -75,7 +79,7 @@ abstract class LocalBuffers
         id = textures.Count;
         textureIds.Add(path, id);
         var layers = tex.Flags.HasFlag(VTexFlags.CUBE_TEXTURE) ? 6 : tex.Depth;
-        textures.Add(new { width, height, format, levels, block, offset, layers });
+        textures.Add(new { width, height, format, levels, block, offset, layers, nativeFallback });
         return id;
     }
 

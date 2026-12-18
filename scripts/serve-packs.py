@@ -1,4 +1,4 @@
-"""Preview the awpy.gg build with verified local awpygg-data packs on loopback."""
+"""Preview the awpy.gg build with verified local packs on loopback."""
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import json

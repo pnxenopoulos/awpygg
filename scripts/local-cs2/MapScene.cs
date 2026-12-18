@@ -9,27 +9,54 @@ using ValveResourceFormat.Serialization.KeyValues;
 using ValveKeyValue;
 using Material = ValveResourceFormat.ResourceTypes.Material;
 
-// This reader targets the static world in the installed CS2 Dust II package.
-// All data stays in process memory, including GPU-compressed texture mips.
-sealed class DustScene : LocalBuffers
+// Pack the static Source 2 world, preserving GPU-native texture blocks.
+sealed class MapScene : LocalBuffers
 {
     readonly HashSet<int> painted = [];
     readonly List<Batch> batches = [];
     readonly List<int> vertices = [], indices = [];
     readonly Probe[] probes;
     readonly Vector2 lightmapScale;
+    readonly VertexPool<Vertex> pool = new();
     int vertexCount, indexCount;
 
     record Batch(int Material, int First, int Count, float[] Bounds, int Order, int Probe);
 
-    // Dust II's probe volumes are axis-aligned. Their offsets and extents
-    // are measured in voxels in the shared direct-shadow volume.
+    // Rotate world points back about each probe origin before testing bounds.
+    // Offsets and extents are in voxels in the shared direct-shadow volume.
     sealed class Probe(EntityLump.Entity entity)
     {
         public readonly int Handshake = entity.GetInt32Property("handshake");
         public readonly int Level = entity.GetInt32Property("indoor_outdoor_level");
         public readonly Vector3 Min = entity.GetVector3Property("origin") + entity.GetVector3Property("box_mins");
         public readonly Vector3 Max = entity.GetVector3Property("origin") + entity.GetVector3Property("box_maxs");
+        readonly Matrix4x4 worldToBox = InverseTransform(entity);
+
+        static Matrix4x4 InverseTransform(EntityLump.Entity e)
+        {
+            var origin = e.GetVector3Property("origin");
+            var angles = e.GetVector3Property("angles") * (MathF.PI / 180f);
+            var scale = e.GetVector3Property("scales");
+            if (angles == Vector3.Zero && scale == Vector3.One) return Matrix4x4.Identity;
+            var forward = Matrix4x4.CreateScale(scale) *
+                Matrix4x4.CreateRotationX(angles.Z) * Matrix4x4.CreateRotationY(angles.X) *
+                Matrix4x4.CreateRotationZ(angles.Y);
+            if (!Matrix4x4.Invert(forward, out var inverse))
+                throw new InvalidDataException("Singular probe transform");
+            return Matrix4x4.CreateTranslation(-origin) * inverse * Matrix4x4.CreateTranslation(origin);
+        }
+
+        public bool Contains(Vector3 world)
+        {
+            var point = Vector3.Transform(world, worldToBox);
+            return Vector3.Clamp(point, Min, Max) == point;
+        }
+
+        public float[] Transform() =>
+            [worldToBox.M11, worldToBox.M21, worldToBox.M31, worldToBox.M41,
+             worldToBox.M12, worldToBox.M22, worldToBox.M32, worldToBox.M42,
+             worldToBox.M13, worldToBox.M23, worldToBox.M33, worldToBox.M43];
+
         public readonly Vector3 Size = ReadXYZ(entity, "light_probe_size_");
         public readonly Vector3 Offset = ReadXYZ(entity, "light_probe_atlas_");
         static Vector3 ReadXYZ(EntityLump.Entity e, string key) => new(e.GetFloatProperty(key + "x"),
@@ -47,7 +74,7 @@ sealed class DustScene : LocalBuffers
         }
         // The smallest indoor volume takes precedence. Distant scenery
         // outside the authored boxes uses the global outdoor probe.
-        int index = Array.FindIndex(probes, p => Vector3.Clamp(center, p.Min, p.Max) == center);
+        int index = Array.FindIndex(probes, p => p.Contains(center));
         return index < 0 ? probes.Length - 1 : index;
     }
 
@@ -57,60 +84,69 @@ sealed class DustScene : LocalBuffers
 
     public object Manifest { get; }
 
-    public DustScene(string directory)
+    public MapScene(string directory, string name, int materialLimit = 512, int irradianceLimit = 4096)
+        : base(materialLimit)
     {
         using var map = new Package();
-        map.Read(Path.Combine(directory, "maps", "de_dust2.vpk"));
+        map.Read(Path.Combine(directory, "maps", name + ".vpk"));
         using var pak = new Package();
         pak.Read(Path.Combine(directory, "pak01_dir.vpk"));
         using var level = new GameFileLoader(map, null);
         using var files = new GameFileLoader(pak, null);
-        using var world = level.LoadFileCompiled("maps/de_dust2/world.vwrld");
+        files.AddPackageToSearch(Path.Combine(directory, "..", "core", "pak01_dir.vpk"));
+        using var world = level.LoadFileCompiled($"maps/{name}/world.vwrld");
         var data = (World)world!.DataBlock!;
         var lighting = data.GetWorldLightingInfo();
         if (lighting.GetInt32Property("m_nLightmapVersionNumber") != 8 ||
             lighting.GetInt32Property("m_nLightmapGameVersionNumber") != 2)
-            throw new InvalidDataException("Expected Dust II lightmap format 8.2.");
+            throw new InvalidDataException("Expected CS2 lightmap format 8.2.");
         lightmapScale = data.GetLightmapUvScale();
-        using var entities = level.LoadFileCompiled("maps/de_dust2/entities/default_ents.vents");
+        using var entities = level.LoadFileCompiled($"maps/{name}/entities/default_ents.vents");
         var objects = ((EntityLump)entities!.DataBlock!).GetEntities();
         var volumes = objects.Where(o => o.GetStringProperty("classname") is "env_combined_light_probe_volume"
             or "env_light_probe_volume").ToArray();
-        if (volumes.Length is 0 or > 64 || volumes.Any(v => v.GetVector3Property("angles") != Vector3.Zero ||
-            v.GetVector3Property("scales") != Vector3.One)) throw new InvalidDataException("Unexpected Dust II probes.");
+        if (volumes.Length is 0 or > 128) throw new InvalidDataException("Unsupported light probe count.");
         probes = volumes.Select(v => new Probe(v)).OrderByDescending(p => p.Level)
             .ThenBy(p => p.Size.LengthSquared()).ToArray();
+        if (volumes.Select(e => e.GetStringProperty("lightprobetexture")).Distinct().Count() != 1 ||
+            volumes.Select(e => e.GetStringProperty("lightprobetexture_dlshd")).Distinct().Count() != 1)
+            throw new InvalidDataException("Expected a single pair of probe atlases.");
         var probeLight = AddTexture(level, volumes[0].GetStringProperty("lightprobetexture"), volume: true);
         var probeShadow = AddTexture(level, volumes[0].GetStringProperty("lightprobetexture_dlshd"), volume: true);
         var sun = objects.First(e => e.GetStringProperty("classname") == "light_environment");
         var skyEntity = objects.First(e => e.GetStringProperty("classname") == "env_sky");
         using var skyRes = files.LoadFileCompiled(skyEntity.GetStringProperty("skyname")!);
         var skyMaterial = (Material)skyRes!.DataBlock!;
-        var sky = AddTexture(files, skyMaterial.TextureParams["g_tSkyTexture"]);
+        var sky = AddTexture(files, skyMaterial.TextureParams["g_tSkyTexture"], 1024);
         var skyExposure = MathF.Pow(2, skyMaterial.FloatParams.GetValueOrDefault("g_flBrightnessExposureBias"));
         var angles = sun.GetVector3Property("angles") * (MathF.PI / 180);
         var color = sun.GetColor32Property("color");
         var direction = new Vector3(-MathF.Cos(angles.X) * MathF.Cos(angles.Y),
             -MathF.Cos(angles.X) * MathF.Sin(angles.Y), MathF.Sin(angles.X));
         var lightmaps = new[] { "irradiance", "directional_irradiance", "direct_light_shadows" }
-            .Select(name => AddTexture(level, "maps/de_dust2/lightmaps/" + name + ".vtex", 8192, mipmaps: false)).ToArray();
+            .Select(kind => AddTexture(level, $"maps/{name}/lightmaps/{kind}.vtex",
+                kind == "irradiance" ? irradianceLimit : 8192, mipmaps: false)).ToArray();
 
-        using var nodeResource = level.LoadFileCompiled("maps/de_dust2/worldnodes/n0.vwnod");
+        if (map.Entries!["vwnod_c"].Count(e => e.GetFullPath().StartsWith($"maps/{name}/worldnodes/")) != 1)
+            throw new InvalidDataException("Expected a single static world node.");
+        using var nodeResource = level.LoadFileCompiled($"maps/{name}/worldnodes/n0.vwnod");
         var node = (WorldNode)nodeResource!.DataBlock!;
         foreach (var obj in node.SceneObjects.Concat(node.AggregateSceneObjects))
         {
-            var name = obj.GetStringProperty("m_renderableModel");
-            if (string.IsNullOrEmpty(name)) continue;
-            using var resource = level.LoadFileCompiled(name);
-            if (resource?.DataBlock is not Model model) throw new InvalidDataException(name);
+            var modelPath = obj.GetStringProperty("m_renderableModel");
+            if (string.IsNullOrEmpty(modelPath)) continue;
+            var source = map.FindEntry(modelPath + "_c") == null ? files : level;
+            using var resource = source.LoadFileCompiled(modelPath);
+            if (resource?.DataBlock is not Model model) throw new InvalidDataException(modelPath);
             foreach (var (mesh, _, _) in model.GetEmbeddedMeshes()) AddMesh(mesh, obj, files);
         }
 
-        if (indexCount == 0 || materials.Count == 0) throw new InvalidDataException("Empty Dust II world.");
+        if (indexCount == 0 || materials.Count == 0) throw new InvalidDataException("Empty static world.");
         var draws = batches.OrderBy(b => b.Order).ThenBy(b => b.Material).ToArray();
         Manifest = new {
             version = 1, textures, materials, vertices, indices, vertexCount, indexCount, draws, lightmaps,
             sky, skyExposure, probeLight, probeShadow, probes = probes.Select(p => p.Parameters()).ToArray(),
+            worldToProbe = probes.Select(p => p.Transform()).ToArray(),
             sizes = blocks.Select(b => b.Length).ToArray(),
             sun = new {
                 direction = new[] { direction.X, direction.Y, direction.Z },
@@ -118,7 +154,7 @@ sealed class DustScene : LocalBuffers
                 channel = int.Parse(sun.GetStringProperty("bakedshadowindex")!),
             },
         };
-        Console.WriteLine($"Dust II ready: {vertexCount:N0} vertices, {indexCount / 3:N0} triangles, " +
+        Console.WriteLine($"{name} ready: {vertexCount:N0} vertices, {indexCount / 3:N0} triangles, " +
             $"{materials.Count} materials, {textures.Count} textures, {blocks.Sum(b => b.Length) / 1048576} MiB in memory.");
     }
 
@@ -216,14 +252,14 @@ sealed class DustScene : LocalBuffers
                     Unorm16(light.X) | (Unorm16(light.Y) << 16), Pack(rgb, lit ? 1 : 0, false),
                     Pack(new Vector3(blend, paint.W, 0), 0, false));
             }
-            for (int i = 0; i < source.Length; i++) source[i] += vertexCount - min;
+            var added = pool.Compact(packed, source, min, vertexCount);
             var probe = lit ? 0 : ProbeIndex(obj.GetInt32Property("m_nLightProbeVolumePrecomputedHandshake"), (lower + upper) / 2);
             batches.Add(new Batch(material, indexCount, source.Length, [lower.X, lower.Y, lower.Z, upper.X, upper.Y, upper.Z],
                 obj.GetInt32Property("m_nOverlayRenderOrder"), probe));
-            Append(vertices, MemoryMarshal.AsBytes(packed.AsSpan()));
+            Append(vertices, MemoryMarshal.AsBytes(packed.AsSpan(0, added)));
             Append(indices, MemoryMarshal.AsBytes(source.AsSpan()));
             indexCount += source.Length;
-            vertexCount += packed.Length;
+            vertexCount += added;
         }
 
         if (!obj.ContainsKey("m_aggregateMeshes"))

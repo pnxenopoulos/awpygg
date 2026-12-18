@@ -21,6 +21,8 @@ assert.deepEqual(names, [
   'de_ancient', 'de_anubis', 'de_cache', 'de_cbble', 'de_dust2', 'de_inferno',
   'de_mirage', 'de_nuke', 'de_overpass', 'de_train', 'de_vertigo',
 ]);
+const packMaps = await readFile(new URL('./awpack/maps.txt', import.meta.url), 'utf8');
+assert.deepEqual(packMaps.trim().split(/\s+/), names, 'Pack exporter and viewer map lists must agree');
 const files = await readdir(new URL('../dist/assets/spatial/', import.meta.url));
 assert.equal(files.length, 1 + 2 * names.length);
 const summary = ['### Replay map downloads', '', '| Map | Navigation | Geometry | Total |', '| --- | ---: | ---: | ---: |'];

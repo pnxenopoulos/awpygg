@@ -14,7 +14,7 @@ if (!File.Exists(Path.Combine(args[0], "pak01_dir.vpk")) ||
     Console.Error.WriteLine("Dust II packages missing. Set CS2_DIR to the installed game/csgo directory.");
     return 1;
 }
-var scene = new DustScene(args[0]);
+var scene = new MapScene(args[0], "de_dust2", materialLimit: 1024, irradianceLimit: 8192);
 var builder = WebApplication.CreateSlimBuilder();
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, port));
@@ -41,7 +41,7 @@ app.MapGet("/__cs2/blocks/{id:int}", (int id) => id >= 0 && id < scene.BlockCoun
 // the models must not prevent the map viewer from starting.
 var players = new Lazy<ReplayModels?>(() =>
 {
-    try { return new ReplayModels(args[0]); }
+    try { return new ReplayModels(args[0], materialLimit: 1024); }
     catch (Exception error)
     {
         app.Logger.LogWarning(error, "Local CS2 players unavailable");

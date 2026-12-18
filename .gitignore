@@ -3,4 +3,9 @@
 /dist/
 /scripts/local-cs2/bin/
 /scripts/local-cs2/obj/
+/scripts/awpack/bin/
+/scripts/awpack/obj/
+/scripts/awpack/out/
+/scripts/awpack/__pycache__/
+*.awpack
 *.dem
