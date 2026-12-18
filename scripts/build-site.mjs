@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { cp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { cp, lstat, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { basename, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -42,14 +42,35 @@ const notes = releases
   .join('\n');
 
 const dist = join(root, 'dist');
+const site = join(root, 'site');
+
+// Only publish runtime files. Keep symlinks, local configuration, demos and
+// wasm-pack's development files out of Pages even when they are ignored by Git.
+async function publicFile(path) {
+  const name = basename(path);
+  if (name.startsWith('.') && name !== '.nojekyll') return false;
+  const stat = await lstat(path);
+  if (stat.isDirectory()) return true;
+  if (!stat.isFile()) return false;
+  const file = relative(site, path).split(sep).join('/');
+  if (file.startsWith('pkg/'))
+    return /^pkg\/(awpygg\.js|awpygg_bg\.wasm|snippets\/[^/]+\/[^/]+\.js)$/.test(file);
+  return file === 'CNAME' || file === '.nojekyll' ||
+    /\.(html|js|css|woff2|png|webp|svg)$/.test(file) ||
+    /^assets\/fonts\/[^/]+-LICENSE$/.test(file) ||
+    /^assets\/(game\/maps|models\/[^/]+)\.json$/.test(file);
+}
+
 let index = await read('site/index.html');
 const manifest = process.env.AWPY_PACK_MANIFEST;
 if (manifest) {
   // The Pages artifact only carries a pointer to the separately hosted packs.
+  // A parsing error can include the input URL. Do not echo credentials into logs.
+  if (!URL.canParse(manifest, 'https://awpy.gg')) throw Error('Invalid AWPY_PACK_MANIFEST URL.');
   const url = new URL(manifest, 'https://awpy.gg');
   if (!/^(https:\/\/|\/(?!\/))/.test(manifest) || url.protocol !== 'https:' ||
-      url.username || url.password || /[\s<>"'\\]/.test(manifest))
-    throw Error('Use an HTTPS or site-relative AWPY_PACK_MANIFEST URL.');
+      url.username || url.password || /[\s<>"'\\?#]/.test(manifest))
+    throw Error('Use a public HTTPS or site-relative manifest URL without credentials, query or fragment.');
   const content = manifest.replaceAll('&', '&amp;');
   index = index.replace('<head>', () => '<head>\n    <meta name="awpy-packs" content="' + content + '" />');
 }
@@ -59,7 +80,7 @@ if (!index.includes('{{version}}') || !changelog.includes('{{releases}}'))
     'Missing version or changelog placeholder in the site templates.',
   );
 await rm(dist, { recursive: true, force: true });
-await cp(join(root, 'site'), dist, { recursive: true });
+await cp(site, dist, { recursive: true, filter: publicFile });
 execFileSync('python3', ['scripts/build-spatial.py'], { cwd: root, stdio: 'inherit' });
 await writeFile(
   join(dist, 'index.html'),
@@ -78,7 +99,10 @@ const files = (await readdir(dist, { recursive: true }))
   .sort();
 const digest = createHash('sha256');
 for (const file of files) {
-  digest.update(file).update(await readFile(join(dist, file)));
+  const data = await readFile(join(dist, file));
+  if (/(?:\/home\/|\/Users\/|[A-Za-z]:[\\/]Users[\\/])[^\\/\0\s]+[\\/]/i.test(data.toString('latin1')))
+    throw Error('Local user path in ' + file);
+  digest.update(file).update(data);
 }
 const revision = digest.digest('hex').slice(0, 12);
 for (const file of files) {

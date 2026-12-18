@@ -9,7 +9,9 @@ DOTNET ?= $(or $(wildcard wasm/target/dotnet/dotnet),dotnet)
 
 .PHONY: build serve serve-cs2 packs serve-packs check-cs2
 build:
-	wasm-pack build wasm --release --target web --out-dir ../site/pkg -- --locked
+	# Keep absolute paths out of the panic locations embedded in the browser binary.
+	RUSTFLAGS="$${RUSTFLAGS:-} --remap-path-prefix=$$HOME=~ --remap-path-prefix=$${CARGO_HOME:-$$HOME/.cargo}=cargo --remap-path-prefix=$(CURDIR)=." \
+		wasm-pack build wasm --release --target web --out-dir ../site/pkg -- --locked
 	$(JS) scripts/check-replay.mjs
 	$(JS) scripts/check-tools.mjs
 	$(JS) scripts/build-site.mjs

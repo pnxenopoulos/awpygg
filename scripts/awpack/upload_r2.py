@@ -96,7 +96,7 @@ def token_keys(account, token):
 
 
 def credentials():
-    account = (os.getenv("R2_ACCOUNT_ID") or input("Cloudflare account ID: ")).strip()
+    account = (os.getenv("R2_ACCOUNT_ID") or getpass("Cloudflare account ID: ")).strip()
     require(re.fullmatch(r"[a-fA-F0-9]{32}", account), "Expected the 32-character Cloudflare account ID")
     token = os.getenv("CLOUDFLARE_API_TOKEN")
     if token:
@@ -188,7 +188,8 @@ if __name__ == "__main__":
     objects = plan(args.directory, args.map)
     print(f"Verified {len(objects) - 1} packs ({sum(o[2] for o in objects) / 2**20:.2f} MiB)")
     if args.bucket:
-        from botocore.exceptions import ClientError
+        from boto3.exceptions import S3UploadFailedError
+        from botocore.exceptions import BotoCoreError, ClientError
 
         try:
             s3 = client()
@@ -199,6 +200,9 @@ if __name__ == "__main__":
                 upload(s3, args.bucket, objects)
         except ClientError as error:
             parser.error(r2_error(args.bucket, error))
+        except (BotoCoreError, S3UploadFailedError) as error:
+            # SDK messages can include the account endpoint or a signed URL.
+            parser.error(f"R2 transfer failed ({type(error).__name__}). Check connectivity and bucket access.")
         except ValueError as error:
             parser.error(str(error))
     else:

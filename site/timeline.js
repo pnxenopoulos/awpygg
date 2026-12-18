@@ -12,7 +12,7 @@ const utility = {
 };
 export const phaseNames = { freeze: 'Freeze time', planted: 'Bomb planted' };
 
-export function symbol(url) {
+function symbol(url) {
   const icon = document.createElement('i');
   icon.className = 'game-symbol';
   icon.setAttribute('aria-hidden', 'true');

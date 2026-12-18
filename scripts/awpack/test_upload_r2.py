@@ -72,9 +72,10 @@ class Credentials(unittest.TestCase):
             self.assertNotIn(token, str(raised.exception))
 
     def test_old_keys_and_prompts(self, request):
-        with patch("upload_r2.getpass", side_effect=["key", "secret"]):
+        del os.environ["R2_ACCOUNT_ID"]
+        with patch("upload_r2.getpass", side_effect=[ACCOUNT, "key", "secret"]):
             self.assertEqual(credentials(), (ACCOUNT, "key", "secret"))
-        os.environ.update(R2_ACCESS_KEY_ID="key", R2_SECRET_ACCESS_KEY="secret")
+        os.environ.update(R2_ACCOUNT_ID=ACCOUNT, R2_ACCESS_KEY_ID="key", R2_SECRET_ACCESS_KEY="secret")
         self.assertEqual(credentials(), (ACCOUNT, "key", "secret"))
         request.assert_not_called()
 

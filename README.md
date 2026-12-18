@@ -11,11 +11,11 @@
 
 [Demo analysis guide](https://awpy.gg/guides/demo-analysis/) · [Player stats guide](https://awpy.gg/guides/player-stats/) · [Map drawing](https://awpy.gg/tools/map-drawing/) · [Win probability calculator](https://awpy.gg/tools/win-probability/)
 
-![Round 15 of B8 vs. Vitality on Mirage, with player positions, loadouts, round events and win probability](docs/replay.png)
+![Round 15 on Mirage with sample player names, loadouts, round events and win probability](docs/replay.png)
 
 ## Run locally
 
-Install a current stable Rust toolchain, wasm-pack, Bun or Node.js 22+, Make and Python 3. From the repository root, run:
+Install a current stable Rust toolchain, wasm-pack, Bun or Node.js 22+, Make and Python 3.10 or newer. Run these commands from the repository root.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -23,6 +23,14 @@ make serve
 ```
 
 Open [the local viewer](http://localhost:4174). Set `PORT` to change the port. The replay check uses Bun when available and otherwise runs with Node.js. `make build` compiles the pinned Awpy Rust revision to WebAssembly and checks the replay fixture. The build writes the deployable website to `dist/`.
+
+### Privacy and test data
+
+The viewer reads the demo locally. It requests map data by map name and checks the detailed 3D catalog when you open a supported 3D view. The browser can cache those assets. Player names, Steam IDs and the demo filename stay in the viewer. Check exported CSVs and screenshots for identifying information before sharing them.
+
+The Mirage fixture in `scripts/fixtures/` uses synthetic team names, player names and IDs. Its frame dictionaries and JSON references must use the same replacements. Keep raw demos, unmodified exports and local configuration outside `site/`. Use synthetic names in public screenshots.
+
+The Pages build remaps Rust source paths and copies only runtime assets. It needs no R2 credentials. Keep upload credentials in your local shell and use only a public, unsigned URL for `AWPY_PACK_MANIFEST`.
 
 ## Version and changelog
 
@@ -53,9 +61,9 @@ In **3D**, click a player in the list or on the upper-right minimap to follow th
 
 First person shows a small lime crosshair until the scope takes over. The lower left shows the live player's HP, armor, helmet and inventory. The active item is highlighted in gold. The HUD and player list show **magazine / reserve** for the active item when recorded. The reserve uses the demo's own units, which can be spare magazines. Older replay files show only the equipment they recorded.
 
-The viewer uses WebGPU with a WebGL 2 fallback. It renders the same simplified Awpy visibility mesh used for plant support, with custom lighting, shadows and animated figures. WebGPU draws approximate smoke, flames, bursts and a pulsing light at the planted bomb. These effects use recorded lifetimes, positions and fire cells. In first person, flashes fade automatically using the selected player's recorded blind durations. The viewer skips the flash overlay when your system requests reduced motion. WebGL 2 supports the fade and lightweight figures only.
+The viewer uses WebGPU with a WebGL 2 fallback. Basic 3D renders the same Awpy visibility mesh used for plant support, with custom lighting, shadows and animated figures. Detailed 3D adds the textured world, baked lighting, player models and equipment. WebGPU draws approximate smoke, flames, bursts and a pulsing light at the planted bomb. These effects use recorded lifetimes, positions and fire cells. In first person, flashes fade automatically using the selected player's recorded blind durations. The viewer skips the flash overlay when your system requests reduced motion. WebGL 2 supports the fade and lightweight figures only.
 
-The geometry omits visual details such as moving doors. Smoke uses layered particles and can extend through walls. The viewer cannot establish exactly what was visible in CS2. Switching cameras and rendering effects has no impact on statistics.
+Both views use static map geometry. Moving doors can differ from the recording. Smoke uses layered particles and can extend through walls. The viewer cannot establish exactly what was visible in CS2. Switching cameras and rendering effects has no impact on statistics.
 
 `make build` checks all eleven maps. To test the viewer, open a Dust II demo, switch to 3D, lower the height, click a player and scrub the timeline. Open another demo to check that the map and camera reset.
 

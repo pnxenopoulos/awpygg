@@ -11,10 +11,7 @@ import sys
 import urllib.request
 import zipfile
 
-MAPS = (
-    "de_ancient", "de_anubis", "de_cache", "de_cbble", "de_dust2", "de_inferno",
-    "de_mirage", "de_nuke", "de_overpass", "de_train", "de_vertigo",
-)
+MAPS = Path(__file__).with_name("awpack").joinpath("maps.txt").read_text().split()
 VERSION = "2000952"
 ARCHIVES = {
     "navs.zip": (".nav", "b70bff7fd43c0c8ed3338827d62c54f3581d4a1b7b8b07e82b46e9d34bf8fd52"),

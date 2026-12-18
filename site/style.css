@@ -473,13 +473,6 @@ h1 {
 .winner {
   color: var(--team, #c1c5ca);
 }
-.round-row .active-point {
-  margin-left: auto;
-  width: 5px;
-  height: 5px;
-  background: var(--gold);
-  border-radius: 50%;
-}
 .icon {
   display: inline-flex;
   align-items: center;
@@ -1439,8 +1432,7 @@ dialog::backdrop {
   .round-row[aria-current='true'] {
     border-bottom-color: var(--gold);
   }
-  .round-row .winner span,
-  .round-row .active-point {
+  .round-row .winner span {
     display: none;
   }
   .round-row .winner img {
@@ -1662,9 +1654,6 @@ dialog::backdrop {
   overflow: hidden;
   text-overflow: ellipsis;
   margin-top: 1px;
-}
-.round-row .active-point {
-  flex: none;
 }
 .round-row {
   height: 40px;

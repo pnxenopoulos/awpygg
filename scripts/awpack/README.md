@@ -88,7 +88,9 @@ This step is optional. Use [uv](https://docs.astral.sh/uv/) to run [upload_r2.py
 Create an [R2 API token](https://developers.cloudflare.com/r2/api/tokens/) with **Object Read & Write** access scoped to the bucket. Set these two variables in Bash or WSL. Paste the raw token value at the hidden prompt.
 
 ```bash
-export R2_ACCOUNT_ID="your-32-character-cloudflare-account-id"
+read -rsp "Cloudflare account ID: " R2_ACCOUNT_ID
+echo
+export R2_ACCOUNT_ID
 read -rsp "Cloudflare API token: " CLOUDFLARE_API_TOKEN
 echo
 export CLOUDFLARE_API_TOKEN
@@ -110,11 +112,11 @@ uv run scripts/awpack/upload_r2.py scripts/awpack/out/de_dust2 --map de_dust2 --
 uv run scripts/awpack/upload_r2.py scripts/awpack/out/all --bucket awpygg
 ```
 
-Run `unset CLOUDFLARE_API_TOKEN` when finished. A supplied token takes precedence over the S3 keys. With the token unset, the uploader still accepts `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` or prompts for them. Keep credentials out of Git and the website.
+Run `unset CLOUDFLARE_API_TOKEN R2_ACCOUNT_ID` when finished. A supplied token takes precedence over the S3 keys. With the token unset, the uploader still accepts `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` or prompts for them. Keep credentials out of Git and the website.
 
 Files go under `v1/<ClientVersion>/`. The first component identifies the AWPACK format. The second identifies the installed CS2 build from `steam.inf`. For example, a full upload of build 2000955 produces `v1/2000955/manifest.json` with format `awpack-v1`. A Dust II preview writes `de_dust2.manifest.json` in the same directory. The uploader skips matching objects, stops on conflicts and writes the manifest last.
 
-For public hosting, configure a [custom domain](https://developers.cloudflare.com/r2/buckets/public-buckets/) and the [dashboard CORS rule](r2-cors.json). The [Pages workflow](../../.github/workflows/deploy.yml) defaults to `https://assets.awpy.gg/v1/2000955/manifest.json`. To override that default, set the awpygg Actions variable `AWPY_PACK_MANIFEST` to the full HTTPS URL of the chosen manifest and rebuild the site. Only distribute content you have permission to share.
+For public hosting, configure a [custom domain](https://developers.cloudflare.com/r2/buckets/public-buckets/) and the [dashboard CORS rule](r2-cors.json). The [Pages workflow](../../.github/workflows/deploy.yml) defaults to `https://assets.awpy.gg/v1/2000955/manifest.json`. To override that default, set the awpygg Actions variable `AWPY_PACK_MANIFEST` to the public HTTPS URL of the chosen manifest and rebuild the site. The URL is visible in the page. The build rejects credentials, query strings and fragments. Only distribute content you have permission to share.
 
 ## How the format works
 

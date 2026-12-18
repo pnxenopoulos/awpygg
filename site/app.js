@@ -86,8 +86,6 @@ let mapViewer, mapMesh, loadedMesh, sceneLoad;
 const round = () => rounds[roundIndex];
 const currentTick = () => frames.ticks[frameIndex];
 const rate = () => metadata.rate || 64;
-const shortTeam = (name) =>
-  ({ 'B8 Esports': 'B8', 'Team Vitality': 'Vitality' })[name] ?? name;
 const outcome = (r) => reasons[r.reason] ?? r.reason_name.replaceAll('_', ' ');
 const toolButtons = ['play', 'next', 'previous', 'seek', 'speed'];
 toolButtons.forEach((id) => ($(id).disabled = true));
@@ -217,7 +215,7 @@ async function showMatch(meta, buffer, mesh, fileName, token) {
     winModel,
     mapKey,
   );
-  const names = matchScore.names.map(shortTeam);
+  const { names } = matchScore;
   statsTable.setMatch(names, playerStats.teams);
   $('spatial-note').hidden =
     meta.plantSupportAvailable !== false ||
@@ -272,7 +270,7 @@ async function showMatch(meta, buffer, mesh, fileName, token) {
 
 function buildRoundList() {
   const nav = $('round-list');
-  const names = matchScore.names.map(shortTeam);
+  const { names } = matchScore;
   const namedScore = (score) =>
     names[0] + ' ' + score.join('–') + ' ' + names[1];
   function heading(label, detail) {
@@ -1302,7 +1300,7 @@ function showSwings() {
         el(
           'strong',
           color,
-          shortTeam(matchScore.names[team]) + ' · ' + sideName(side),
+          matchScore.names[team] + ' · ' + sideName(side),
         ),
       );
       const points = gain * 100;
