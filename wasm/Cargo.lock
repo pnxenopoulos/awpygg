@@ -10,8 +10,8 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "awpy"
-version = "3.7.0"
-source = "git+https://github.com/pnxenopoulos/awpy?rev=65e4b84bd611a2b80b79394c13d5aefe0502d7e4#65e4b84bd611a2b80b79394c13d5aefe0502d7e4"
+version = "3.8.0"
+source = "git+https://github.com/pnxenopoulos/awpy?rev=b6b70757b3ce8e772cbe1dbe5fdeea332c821d15#b6b70757b3ce8e772cbe1dbe5fdeea332c821d15"
 dependencies = [
  "anyhow",
  "awpy-proto",
@@ -27,7 +27,7 @@ dependencies = [
 [[package]]
 name = "awpy-proto"
 version = "0.2.11288028+2000951"
-source = "git+https://github.com/pnxenopoulos/awpy?rev=65e4b84bd611a2b80b79394c13d5aefe0502d7e4#65e4b84bd611a2b80b79394c13d5aefe0502d7e4"
+source = "git+https://github.com/pnxenopoulos/awpy?rev=b6b70757b3ce8e772cbe1dbe5fdeea332c821d15#b6b70757b3ce8e772cbe1dbe5fdeea332c821d15"
 dependencies = [
  "bytes",
  "prost",
@@ -113,9 +113,9 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "pbdems2"
-version = "0.4.4"
+version = "0.4.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0eea198fa1fe7ac7e38ed5fa4bbed877a6300be852dd102f8b8f70a1b2b69e74"
+checksum = "5aa9c9643e39e5ea6e04c3e9bb70e71c4a371cb6c788bbbdf6b883e3c4ad2821"
 dependencies = [
  "rustc-hash",
  "serde",

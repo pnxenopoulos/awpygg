@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0 — 2026-12-31
+
+- Demos open/parse faster with Awpy 3.8.0. The viewer now reads rounds, combat events and grenade trajectories in a single pass.
+
 ## 0.8.0 — 2026-12-17
 
 - Choose 3D in Tactical map to explore Ancient, Anubis, Cache, Cbble, Dust II, Inferno, Mirage, Nuke, Overpass, Train and Vertigo. Fly around the map, adjust the cutaway height or click a player in the scene, roster or minimap to follow their view.
