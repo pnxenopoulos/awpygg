@@ -45,7 +45,6 @@ self.onmessage = async ({ data: file }) => {
   let firstTick = 0,
     lastTick = 0;
   function onProgress({ detail: { stage, tick } }) {
-    if (stage === 'utility') report('Tracking grenade trajectories…', 1.5);
     if (stage === 'events') report('Finding grenade detonations…', 2.25);
     if (stage === 'effects')
       report('Reading scores, effects and bomb timers…', 3);
@@ -70,7 +69,7 @@ self.onmessage = async ({ data: file }) => {
     // A missing catalog during a deployment must not block the 2D replay.
     const catalog = await import('./assets/spatial/maps.js').catch(() => null);
     let assets = await mapAssets(catalog?.default ?? {}, demo.map_name());
-    report('Reading rounds and player statistics…', 0.5);
+    report('Reading rounds, player statistics and grenade trajectories…', 0.5);
     const metadata = JSON.parse(demo.index_with_map(...assets));
     metadata.plantSupportAvailable = assets.every((file) => file.length > 0);
     // Reuse the decompressed mesh in the optional 3D view, without copying it.

@@ -8,7 +8,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-awpy = { git = "https://github.com/pnxenopoulos/awpy", rev = "65e4b84bd611a2b80b79394c13d5aefe0502d7e4" }
+awpy = { git = "https://github.com/pnxenopoulos/awpy", rev = "b6b70757b3ce8e772cbe1dbe5fdeea332c821d15" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 wasm-bindgen = "=0.2.129"

@@ -17,7 +17,7 @@ extern "C" {
 #[cfg(not(target_arch = "wasm32"))]
 fn report_progress(_: &str, _: i32) {}
 
-use awpy::{EventDatasetSelection, Parser, PlayerState};
+use awpy::{DatasetSelection, EventDatasetSelection, Parser, PlayerState, ProjectileSelection};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use wasm_bindgen::prelude::*;
@@ -77,23 +77,30 @@ impl Demo {
             .parse_init()
             .map_err(|e| e.to_string())?
             .tick_interval();
+        // Share one entity replay for rounds, combat and grenade trajectories.
+        // Keep snapshots in decode() so we can encode frames as they arrive.
         let inputs = parser
-            .player_stats_inputs_selected(
-                None,
-                EventDatasetSelection {
-                    bomb: true,
-                    ..Default::default()
-                },
-            )
+            .collect_datasets(DatasetSelection {
+                rounds: true,
+                players: true,
+                events: EventDatasetSelection::ALL,
+                projectiles: ProjectileSelection::ALL,
+                ..Default::default()
+            })
             .map_err(|e| e.to_string())?;
-        let data = inputs.event_datasets();
+        let data = &inputs.events;
         let rate = parser.tickrate();
-        let mut observations = postplant::Observations::new(inputs.rounds(), &data.bomb);
-        let mut scoreboard = scoreboard::Scoreboard::new(inputs.rounds());
-        report_progress("utility", 0);
-        let effects = effects::collect(&parser, data, &mut scoreboard, &mut observations)
-            .map_err(|e| e.to_string())?;
-        let bounded = postplant::bound_rounds(inputs.rounds(), &data.bomb, &observations.blasts);
+        let mut observations = postplant::Observations::new(&inputs.rounds, &data.bomb);
+        let mut scoreboard = scoreboard::Scoreboard::new(&inputs.rounds);
+        let effects = effects::collect(
+            &parser,
+            data,
+            inputs.projectiles,
+            &mut scoreboard,
+            &mut observations,
+        )
+        .map_err(|e| e.to_string())?;
+        let bounded = postplant::bound_rounds(&inputs.rounds, &data.bomb, &observations.blasts);
         let rounds = bounded.as_slice();
         observations.trim(rounds, &data.bomb);
         let first = rounds
@@ -136,7 +143,7 @@ impl Demo {
                 "side": kill.attacker_side, "target_side": kill.victim_side,
             }));
         }
-        for bomb in &inputs.event_datasets().bomb {
+        for bomb in &data.bomb {
             if matches!(bomb.event.as_str(), "finish_plant" | "defuse") {
                 events.push(
                     serde_json::json!({"tick":bomb.tick, "kind":bomb.event, "actor":bomb.name, "actor_id":bomb.steamid.filter(|id| *id!=0).map(|id|id.to_string()),
@@ -145,9 +152,9 @@ impl Demo {
                 );
             }
         }
-        let round_stats = player_stats::by_round(inputs.event_datasets(), rounds, rate);
+        let round_stats = player_stats::by_round(data, rounds, rate);
         let clans: HashMap<_, _> = inputs
-            .players()
+            .players
             .iter()
             .filter_map(|p| {
                 Some((
@@ -176,16 +183,16 @@ impl Demo {
             postplant,
             map: header.map_name,
             rate: interval.recip(),
-            rounds: inputs.rounds(),
+            rounds: &inputs.rounds,
             decision_ticks: rounds
                 .iter()
-                .zip(inputs.rounds())
+                .zip(&inputs.rounds)
                 .filter(|(r, original)| r.end_tick < original.end_tick)
                 .map(|(r, _)| (r.round_num, r.end_tick))
                 .collect(),
             clans,
             round_stats,
-            attack_ticks: player_stats::attack_ticks(inputs.event_datasets()),
+            attack_ticks: player_stats::attack_ticks(data),
             events,
             effects,
             scoreboard,

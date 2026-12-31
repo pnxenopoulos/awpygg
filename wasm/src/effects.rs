@@ -1,8 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use awpy::{
-    Entity, FieldValue, Parser, PlayerEvent, Serializer, WeaponSlot, datasets::EventDatasets,
-};
+use awpy::datasets::{EventDatasets, Projectiles};
+use awpy::{Entity, FieldValue, Parser, PlayerEvent, Serializer, WeaponSlot};
 use serde::Serialize;
 
 type Point = [i32; 3];
@@ -380,10 +379,10 @@ fn planted_position(ctx: &awpy::Context) -> Option<Point> {
 pub fn collect(
     parser: &Parser,
     events: &EventDatasets,
+    projectiles: Projectiles,
     scoreboard: &mut super::scoreboard::Scoreboard,
     observations: &mut super::postplant::Observations,
 ) -> awpy::Result<Effects> {
-    let projectiles = parser.projectiles()?;
     let mut areas = Vec::new();
     let mut effect_owners = HashMap::new();
     let mut fire_windows: HashMap<(i32, u32), Vec<usize>> = HashMap::new();
